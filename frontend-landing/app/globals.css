@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --page: 250 251 252;
+  --surface: 255 255 255;
+  --elevated: 248 250 252;
+  --foreground: 15 23 42;
+  --muted: 100 116 139;
+  --border-color: 226 232 240;
+  --accent: 5 150 105;
+  --accent-soft: 236 253 245;
+}
+
+.dark {
+  color-scheme: dark;
+  --page: 11 17 32;
+  --surface: 17 24 39;
+  --elevated: 30 41 59;
+  --foreground: 248 250 252;
+  --muted: 148 163 184;
+  --border-color: 51 65 85;
+  --accent: 52 211 153;
+  --accent-soft: 6 78 59;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: rgb(var(--page));
+  color: rgb(var(--foreground));
+  font-family: var(--font-sans), Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+html[dir="rtl"] body {
+  font-family: var(--font-arabic), var(--font-sans), system-ui, sans-serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+::selection {
+  background: rgba(5, 150, 105, 0.18);
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .section-divider {
+    background: linear-gradient(90deg, transparent, rgb(var(--border-color) / 0.8), transparent);
+    height: 1px;
+  }
+
+  .premium-grid {
+    background-image:
+      linear-gradient(rgb(var(--foreground) / 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--foreground) / 0.03) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+
+  .mask-fade-x {
+    mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+  }
+}

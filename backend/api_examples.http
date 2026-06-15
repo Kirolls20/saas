@@ -1,0 +1,106 @@
+# Authentication API Examples
+# Use these examples to test the authentication endpoints
+
+# 1. Get available business types (for registration form)
+GET http://localhost:8000/api/public/business-types/
+
+# 2. Get available countries (for registration form)
+GET http://localhost:8000/api/public/countries/
+
+
+
+# 3. Register a new tenant with admin user
+POST http://localhost:8000/api/auth/register/
+Content-Type: application/json
+
+{
+    "company_name": "Acme Corp",
+    "subdomain": "acme",
+    "business_type_id": "<business-type-uuid>",
+    "country_id": "<country-uuid>",
+    "admin_email": "admin@acme.com",
+    "admin_password": "SecurePass123!",
+    "admin_first_name": "John",
+    "admin_last_name": "Doe",
+    "admin_phone": "+1234567890"
+}
+
+# 4. Login
+POST http://localhost:8000/api/auth/login/
+Content-Type: application/json
+
+{
+    "email": "admin@acme.com",
+    "password": "SecurePass123!"
+}
+
+# 5. Verify email (use token from registration email)
+POST http://localhost:8000/api/auth/verify-email/
+Content-Type: application/json
+
+{
+    "token": "<verification-token>"
+}
+
+# 6. Get user profile (requires authentication)
+GET http://localhost:8000/api/auth/profile/
+Authorization: Bearer <access-token>
+
+# 7. Update user profile (requires authentication)
+PUT http://localhost:8000/api/auth/profile/
+Authorization: Bearer <access-token>
+Content-Type: application/json
+
+{
+    "full_name": "John Smith",
+    "phone": "+1234567890"
+}
+
+# 8. Invite user to tenant (requires authentication)
+POST http://localhost:8000/api/auth/invite/
+Authorization: Bearer <access-token>
+Content-Type: application/json
+
+{
+    "email": "user@acme.com",
+    "first_name": "Jane",
+    "last_name": "Smith",
+    "phone": "+1234567891",
+    "role_codes": ["CASHIER"],
+    "branch_ids": ["<branch-uuid>"]
+}
+
+# 9. Request password reset
+POST http://localhost:8000/api/auth/password-reset/
+Content-Type: application/json
+
+{
+    "email": "admin@acme.com"
+}
+
+# 10. Confirm password reset (use token from email)
+POST http://localhost:8000/api/auth/password-reset/confirm/
+Content-Type: application/json
+
+{
+    "token": "<reset-token>",
+    "new_password": "NewSecurePass123!",
+    "confirm_password": "NewSecurePass123!"
+}
+
+# 11. Resend verification email
+POST http://localhost:8000/api/auth/resend-verification/
+Content-Type: application/json
+
+{
+    "email": "admin@acme.com"
+}
+
+# 12. Logout (requires authentication)
+POST http://localhost:8000/api/auth/logout/
+Authorization: Bearer <access-token>
+Content-Type: application/json
+
+{
+    "refresh": "<refresh-token>"
+}
