@@ -7,6 +7,7 @@ from django_multitenant.models import TenantModel
 
 
 class User(AbstractUser):
+    tenant_id = 'tenant_id'  # For django-multitenant
     tenant = models.ForeignKey(
         'tenants.Tenant',
         on_delete=models.CASCADE,

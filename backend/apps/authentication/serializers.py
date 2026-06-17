@@ -12,23 +12,20 @@ from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.users.models import User, UserProfile, Role, UserBranchAssignment
-from apps.tenants.models import Tenant, TenantBranch
+from apps.tenants.models import Tenant, TenantBranch, TenantModule, Invitation
 from apps.public_schema.models import BusinessType, Country
 from .models import EmailVerification, PasswordResetToken
 
 
 class TenantRegistrationSerializer(serializers.Serializer):
     """Register a new tenant with an admin user."""
-    # Tenant fields
     company_name = serializers.CharField(max_length=255)
     subdomain = serializers.SlugField(max_length=255)
     business_type_id = serializers.UUIDField()
     country_id = serializers.UUIDField()
     logo_url = serializers.URLField(required=False, allow_blank=True)
-
-    # Admin user fields
     admin_email = serializers.EmailField()
-    admin_password = serializers.CharField(min_length=8, write_only=True)
+    admin_password = serializers.CharField(min_length=8)
     admin_first_name = serializers.CharField(max_length=150)
     admin_last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     admin_phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
@@ -53,21 +50,27 @@ class TenantRegistrationSerializer(serializers.Serializer):
             raise serializers.ValidationError("A user with this email already exists.")
         return value
 
-    def validate(self, attrs):
-        return attrs
-
     def create(self, validated_data):
-        # Create tenant
+        company_name = validated_data.pop('company_name')
+        subdomain = validated_data.pop('subdomain')
+        business_type_id = validated_data.pop('business_type_id')
+        country_id = validated_data.pop('country_id')
+        logo_url = validated_data.pop('logo_url', '')
+        admin_email = validated_data.pop('admin_email')
+        admin_password = validated_data.pop('admin_password')
+        admin_first_name = validated_data.pop('admin_first_name')
+        admin_last_name = validated_data.pop('admin_last_name', '')
+        admin_phone = validated_data.pop('admin_phone', '')
+
         tenant = Tenant.objects.create(
-            name=validated_data['company_name'],
-            subdomain=validated_data['subdomain'],
-            business_type_id=validated_data['business_type_id'],
-            country_id=validated_data['country_id'],
-            logo_url=validated_data.get('logo_url', ''),
+            name=company_name,
+            subdomain=subdomain,
+            business_type_id=business_type_id,
+            country_id=country_id,
+            logo_url=logo_url,
             trial_end_date=timezone.now() + timedelta(days=14),
         )
 
-        # Create main branch
         main_branch = TenantBranch.objects.create(
             tenant=tenant,
             name='Main Branch',
@@ -75,26 +78,23 @@ class TenantRegistrationSerializer(serializers.Serializer):
             is_active=True,
         )
 
-        # Create admin user
         admin_user = User.objects.create_user(
-            username=validated_data['admin_email'],
-            email=validated_data['admin_email'],
-            password=validated_data['admin_password'],
-            first_name=validated_data['admin_first_name'],
-            last_name=validated_data.get('admin_last_name', ''),
+            username=admin_email,
+            email=admin_email,
+            password=admin_password,
+            first_name=admin_first_name,
+            last_name=admin_last_name,
             tenant=tenant,
             is_active=True,
         )
 
-        # Create user profile
         profile = UserProfile.objects.create(
             user=admin_user,
             tenant=tenant,
-            full_name=f"{validated_data['admin_first_name']} {validated_data.get('admin_last_name', '')}".strip(),
-            phone=validated_data.get('admin_phone', ''),
+            full_name=f"{admin_first_name} {admin_last_name}".strip(),
+            phone=admin_phone,
         )
 
-        # Assign TENANT_ADMIN role
         tenant_admin_role, _ = Role.objects.get_or_create(
             code='TENANT_ADMIN',
             defaults={
@@ -104,14 +104,12 @@ class TenantRegistrationSerializer(serializers.Serializer):
         )
         profile.roles.add(tenant_admin_role)
 
-        # Assign to main branch
         UserBranchAssignment.objects.create(
             profile=profile,
             branch=main_branch,
             is_active=True,
         )
 
-        # Send verification email
         self._send_verification_email(admin_user)
 
         return {
@@ -121,7 +119,6 @@ class TenantRegistrationSerializer(serializers.Serializer):
         }
 
     def _send_verification_email(self, user):
-        """Create verification token and send email."""
         token = secrets.token_urlsafe(32)
         EmailVerification.objects.create(
             user=user,
@@ -129,8 +126,6 @@ class TenantRegistrationSerializer(serializers.Serializer):
             expires_at=timezone.now() + timedelta(hours=24),
         )
 
-        # TODO: Implement actual email sending with proper template
-        # For now, just print the verification link
         verification_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
         print(f"Verification URL for {user.email}: {verification_url}")
 
@@ -213,9 +208,14 @@ class LogoutSerializer(serializers.Serializer):
         token.blacklist()
 
 
-class PasswordResetRequestSerializer(serializers.Serializer):
+class PasswordResetRequestSerializer(serializers.ModelSerializer):
     """Request password reset email."""
-    email = serializers.EmailField()
+    email = serializers.EmailField(write_only=True)
+
+    class Meta:
+        model = PasswordResetToken
+        fields = ['email']
+        read_only_fields = ['user', 'token', 'created_at', 'expires_at', 'is_used']
 
     def validate_email(self, value):
         try:
@@ -225,9 +225,9 @@ class PasswordResetRequestSerializer(serializers.Serializer):
             self.user = None
         return value
 
-    def save(self):
+    def create(self, validated_data):
         if not self.user:
-            return
+            return None
 
         # Invalidate any existing tokens
         PasswordResetToken.objects.filter(
@@ -237,15 +237,11 @@ class PasswordResetRequestSerializer(serializers.Serializer):
 
         # Create new token
         token = secrets.token_urlsafe(32)
-        PasswordResetToken.objects.create(
+        return PasswordResetToken.objects.create(
             user=self.user,
             token=token,
             expires_at=timezone.now() + timedelta(hours=1),
         )
-
-        # TODO: Implement actual email sending
-        reset_url = f"{settings.FRONTEND_URL}/reset-password?token={token}"
-        print(f"Password reset URL for {self.user.email}: {reset_url}")
 
 
 class PasswordResetConfirmSerializer(serializers.Serializer):
@@ -287,9 +283,14 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         return user
 
 
-class EmailVerificationSerializer(serializers.Serializer):
+class EmailVerificationSerializer(serializers.ModelSerializer):
     """Verify email with token."""
-    token = serializers.CharField()
+    token = serializers.CharField(write_only=True)
+
+    class Meta:
+        model = EmailVerification
+        fields = ['token']
+        read_only_fields = ['user', 'created_at', 'expires_at', 'is_used']
 
     def validate_token(self, value):
         try:
@@ -305,7 +306,7 @@ class EmailVerificationSerializer(serializers.Serializer):
 
         return value
 
-    def save(self):
+    def save(self, **kwargs):
         user = self.verification.user
         user.is_active = True
         user.save()
@@ -317,9 +318,14 @@ class EmailVerificationSerializer(serializers.Serializer):
         return user
 
 
-class ResendVerificationSerializer(serializers.Serializer):
+class ResendVerificationSerializer(serializers.ModelSerializer):
     """Resend email verification."""
-    email = serializers.EmailField()
+    email = serializers.EmailField(write_only=True)
+
+    class Meta:
+        model = EmailVerification
+        fields = ['email']
+        read_only_fields = ['user', 'token', 'created_at', 'expires_at', 'is_used']
 
     def validate_email(self, value):
         try:
@@ -328,9 +334,9 @@ class ResendVerificationSerializer(serializers.Serializer):
             self.user = None
         return value
 
-    def save(self):
+    def create(self, validated_data):
         if not self.user:
-            return
+            return None
 
         # Invalidate existing tokens
         EmailVerification.objects.filter(
@@ -340,15 +346,11 @@ class ResendVerificationSerializer(serializers.Serializer):
 
         # Create new token
         token = secrets.token_urlsafe(32)
-        EmailVerification.objects.create(
+        return EmailVerification.objects.create(
             user=self.user,
             token=token,
             expires_at=timezone.now() + timedelta(hours=24),
         )
-
-        # TODO: Implement actual email sending
-        verification_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
-        print(f"Verification URL for {self.user.email}: {verification_url}")
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
@@ -474,3 +476,73 @@ class UserInviteSerializer(serializers.Serializer):
             'profile': profile,
             'temp_password': temp_password,
         }
+
+
+class OnboardingCompleteSerializer(serializers.Serializer):
+    """Validate and process the full onboarding wizard payload."""
+    company = serializers.DictField(
+        child=serializers.CharField(),
+        required=True,
+    )
+    new_branches = serializers.ListField(
+        child=serializers.CharField(max_length=255),
+        required=False,
+        default=list,
+    )
+    finance = serializers.DictField(
+        child=serializers.CharField(),
+        required=False,
+        default=dict,
+    )
+    team_invites = serializers.ListField(
+        child=serializers.DictField(
+            child=serializers.CharField(),
+        ),
+        required=False,
+        default=list,
+    )
+    modules = serializers.DictField(
+        child=serializers.BooleanField(),
+        required=False,
+        default=dict,
+    )
+
+    def validate_company(self, value):
+        allowed = {'logo_url', 'currency', 'timezone', 'fiscal_year_start'}
+        for key in value:
+            if key not in allowed:
+                raise serializers.ValidationError(f"Unknown company field: {key}")
+        if 'currency' in value and len(value['currency']) != 3:
+            raise serializers.ValidationError("Currency must be a 3-letter ISO 4217 code.")
+        return value
+
+    def validate_finance(self, value):
+        allowed = {'chart_of_accounts_template', 'tax_registration_number', 'default_sales_tax'}
+        for key in value:
+            if key not in allowed:
+                raise serializers.ValidationError(f"Unknown finance field: {key}")
+        if 'default_sales_tax' in value:
+            try:
+                tax = float(value['default_sales_tax'])
+                if tax < 0 or tax > 100:
+                    raise ValueError
+            except (ValueError, TypeError):
+                raise serializers.ValidationError("default_sales_tax must be a number between 0 and 100.")
+        return value
+
+    def validate_team_invites(self, value):
+        for i, invite in enumerate(value):
+            if 'email' not in invite:
+                raise serializers.ValidationError(f"Invite {i}: missing 'email'.")
+            if 'role' not in invite:
+                raise serializers.ValidationError(f"Invite {i}: missing 'role'.")
+            if not Role.objects.filter(code=invite['role'], is_active=True).exists():
+                raise serializers.ValidationError(f"Invite {i}: invalid role code '{invite['role']}'.")
+        return value
+
+    def validate_modules(self, value):
+        allowed_modules = {'pos', 'inventory', 'accounting', 'hr'}
+        for key in value:
+            if key not in allowed_modules:
+                raise serializers.ValidationError(f"Unknown module: {key}")
+        return value

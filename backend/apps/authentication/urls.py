@@ -24,4 +24,7 @@ urlpatterns = [
 
     # User management
     path('invite/', views.UserInviteView.as_view(), name='invite-user'),
+
+    # Onboarding
+    path('onboarding/complete/', views.OnboardingCompleteView.as_view(), name='onboarding-complete'),
 ]

@@ -70,7 +70,7 @@ Use relative imports within an app (`from .models import ...`) and absolute `app
 
 ## Known Issues
 
-- `django-cors-headers` is in requirements but `corsheaders` is not in `INSTALLED_APPS`
+- `CORS_ALLOW_ALL_ORIGINS = True` in settings — development-only; restrict in production
 - Most domain apps (inventory, pos, sales, suppliers, payments, notifications) are stubs — models/views are empty
 
 ## Database Setup
