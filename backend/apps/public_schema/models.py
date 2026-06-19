@@ -2,6 +2,14 @@ from django.db import models
 from apps.core.models import BaseModel
 import uuid
 
+class Modules(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    model_name = models.CharField(max_length=255, unique=True)
+
+
+    def __str__(self):
+        return self.model_name or str(self.id)
+    
 class BusinessType(BaseModel):
     """Model representing different types of businesses.
     BaseModel provides common fields like 

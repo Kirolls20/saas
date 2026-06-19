@@ -14,35 +14,34 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.users.models import User, UserProfile, Role, UserBranchAssignment
 from apps.tenants.models import Tenant, TenantBranch, TenantModule, Invitation
 from apps.public_schema.models import BusinessType, Country
-from .models import EmailVerification, PasswordResetToken
+from .models import EmailVerification, PasswordResetToken, ProvisioningToken
 
 
-class TenantRegistrationSerializer(serializers.Serializer):
-    """Register a new tenant with an admin user."""
-    company_name = serializers.CharField(max_length=255)
-    subdomain = serializers.SlugField(max_length=255)
-    business_type_id = serializers.UUIDField()
-    country_id = serializers.UUIDField()
-    logo_url = serializers.URLField(required=False, allow_blank=True)
+class RegisterSerializer(serializers.Serializer):
+    """Step 1: Register with provisioning token and admin credentials.
+
+    Creates a minimal tenant and inactive user. Full company details
+    are set later during onboarding.
+    """
+    provisioning_token = serializers.CharField(max_length=64)
+    username = serializers.CharField(max_length=150)
     admin_email = serializers.EmailField()
-    admin_password = serializers.CharField(min_length=8)
+    admin_password = serializers.CharField(min_length=8, write_only=True)
     admin_first_name = serializers.CharField(max_length=150)
     admin_last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     admin_phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
 
-    def validate_subdomain(self, value):
-        if Tenant.objects.filter(subdomain=value).exists():
-            raise serializers.ValidationError("This subdomain is already taken.")
-        return value
+    def validate_provisioning_token(self, value):
+        try:
+            pt = ProvisioningToken.objects.get(token=value)
+        except ProvisioningToken.DoesNotExist:
+            raise serializers.ValidationError("Invalid provisioning token.")
 
-    def validate_business_type_id(self, value):
-        if not BusinessType.objects.filter(id=value, is_active=True).exists():
-            raise serializers.ValidationError("Invalid business type.")
-        return value
-
-    def validate_country_id(self, value):
-        if not Country.objects.filter(id=value, is_active=True).exists():
-            raise serializers.ValidationError("Invalid country.")
+        if not pt.is_valid:
+            if pt.is_used:
+                raise serializers.ValidationError("This token has already been used.")
+            if pt.is_expired:
+                raise serializers.ValidationError("This token has expired.")
         return value
 
     def validate_admin_email(self, value):
@@ -51,24 +50,22 @@ class TenantRegistrationSerializer(serializers.Serializer):
         return value
 
     def create(self, validated_data):
-        company_name = validated_data.pop('company_name')
-        subdomain = validated_data.pop('subdomain')
-        business_type_id = validated_data.pop('business_type_id')
-        country_id = validated_data.pop('country_id')
-        logo_url = validated_data.pop('logo_url', '')
+        provisioning_token_value = validated_data.pop('provisioning_token')
+        username = validated_data.pop('username')   
         admin_email = validated_data.pop('admin_email')
         admin_password = validated_data.pop('admin_password')
         admin_first_name = validated_data.pop('admin_first_name')
-        admin_last_name = validated_data.pop('admin_last_name', '')
-        admin_phone = validated_data.pop('admin_phone', '')
+        admin_last_name = validated_data.pop('admin_last_name', '') # not required
+        admin_phone = validated_data.pop('admin_phone', '') # not required
 
+        # Create minimal tenant — full details set during onboarding
         tenant = Tenant.objects.create(
-            name=company_name,
-            subdomain=subdomain,
-            business_type_id=business_type_id,
-            country_id=country_id,
-            logo_url=logo_url,
-            trial_end_date=timezone.now() + timedelta(days=14),
+            name="My Company",
+            subdomain=admin_email.split('@')[0].lower().replace('.', '-'),
+            business_type_id=BusinessType.objects.filter(is_active=True).first().id
+                if BusinessType.objects.filter(is_active=True).exists() else None,
+            country_id=Country.objects.filter(is_active=True).first().id
+                if Country.objects.filter(is_active=True).exists() else None,
         )
 
         main_branch = TenantBranch.objects.create(
@@ -79,13 +76,13 @@ class TenantRegistrationSerializer(serializers.Serializer):
         )
 
         admin_user = User.objects.create_user(
-            username=admin_email,
+            username=username,
             email=admin_email,
             password=admin_password,
             first_name=admin_first_name,
             last_name=admin_last_name,
             tenant=tenant,
-            is_active=True,
+            is_active=False,
         )
 
         profile = UserProfile.objects.create(
@@ -109,6 +106,10 @@ class TenantRegistrationSerializer(serializers.Serializer):
             branch=main_branch,
             is_active=True,
         )
+
+        # Consume the provisioning token
+        pt = ProvisioningToken.objects.get(token=provisioning_token_value)
+        pt.consume(admin_user)
 
         self._send_verification_email(admin_user)
 
@@ -188,6 +189,8 @@ class LoginSerializer(serializers.Serializer):
                 'last_name': user.last_name,
                 'is_superuser': user.is_superuser,
                 'tenant_id': str(user.tenant_id) if user.tenant_id else None,
+                'is_email_verified': user.is_email_verified,
+                'is_onboarding_completed': user.tenant.is_onboarding_completed if user.tenant else False,
             },
         }
 
@@ -206,6 +209,95 @@ class LogoutSerializer(serializers.Serializer):
     def save(self):
         token = RefreshToken(self.validated_data['refresh'])
         token.blacklist()
+
+
+
+class OnboardingCompleteSerializer(serializers.Serializer):
+    """Validate and process the full onboarding wizard payload."""
+    company = serializers.DictField(
+        child=serializers.CharField(),
+        required=True,
+    )
+    new_branches = serializers.ListField(
+        child=serializers.CharField(max_length=255),
+        required=False,
+        default=list,
+    )
+    finance = serializers.DictField(
+        child=serializers.CharField(),
+        required=False,
+        default=dict,
+    )
+    team_invites = serializers.ListField(
+        child=serializers.DictField(
+            child=serializers.CharField(),
+        ),
+        required=False,
+        default=list,
+    )
+    modules = serializers.DictField(
+        child=serializers.BooleanField(),
+        required=False,
+        default=dict,
+    )
+
+    def validate_company(self, value):
+        allowed = {
+            'name', 'subdomain', 'business_type_id', 'country_id', 'logo_url',
+            'currency', 'timezone', 'fiscal_year_start',
+        }
+        for key in value:
+            if key not in allowed:
+                raise serializers.ValidationError(f"Unknown company field: {key}")
+        if 'currency' in value and len(value['currency']) != 3:
+            raise serializers.ValidationError("Currency must be a 3-letter ISO 4217 code.")
+        if 'subdomain' in value:
+            from django.utils.text import slugify
+            if not slugify(value['subdomain']):
+                raise serializers.ValidationError("Subdomain must be alphanumeric.")
+            from apps.tenants.models import Tenant
+            tenant = self.context['request'].tenant
+            if Tenant.objects.filter(subdomain=value['subdomain']).exclude(id=tenant.id).exists():
+                raise serializers.ValidationError("This subdomain is already taken.")
+        if 'business_type_id' in value:
+            if not BusinessType.objects.filter(id=value['business_type_id'], is_active=True).exists():
+                raise serializers.ValidationError("Invalid business type.")
+        if 'country_id' in value:
+            if not Country.objects.filter(id=value['country_id'], is_active=True).exists():
+                raise serializers.ValidationError("Invalid country.")
+        return value
+
+    def validate_finance(self, value):
+        allowed = {'chart_of_accounts_template', 'tax_registration_number', 'default_sales_tax'}
+        for key in value:
+            if key not in allowed:
+                raise serializers.ValidationError(f"Unknown finance field: {key}")
+        if 'default_sales_tax' in value:
+            try:
+                tax = float(value['default_sales_tax'])
+                if tax < 0 or tax > 100:
+                    raise ValueError
+            except (ValueError, TypeError):
+                raise serializers.ValidationError("default_sales_tax must be a number between 0 and 100.")
+        return value
+
+    def validate_team_invites(self, value):
+        for i, invite in enumerate(value):
+            if 'email' not in invite:
+                raise serializers.ValidationError(f"Invite {i}: missing 'email'.")
+            if 'role' not in invite:
+                raise serializers.ValidationError(f"Invite {i}: missing 'role'.")
+            if not Role.objects.filter(code=invite['role'], is_active=True).exists():
+                raise serializers.ValidationError(f"Invite {i}: invalid role code '{invite['role']}'.")
+        return value
+
+    def validate_modules(self, value):
+        allowed_modules = {'pos', 'inventory', 'accounting', 'hr'}
+        for key in value:
+            if key not in allowed_modules:
+                raise serializers.ValidationError(f"Unknown module: {key}")
+        return value
+
 
 
 class PasswordResetRequestSerializer(serializers.ModelSerializer):
@@ -309,6 +401,7 @@ class EmailVerificationSerializer(serializers.ModelSerializer):
     def save(self, **kwargs):
         user = self.verification.user
         user.is_active = True
+        user.is_email_verified = True
         user.save()
 
         # Mark token as used
@@ -478,71 +571,3 @@ class UserInviteSerializer(serializers.Serializer):
         }
 
 
-class OnboardingCompleteSerializer(serializers.Serializer):
-    """Validate and process the full onboarding wizard payload."""
-    company = serializers.DictField(
-        child=serializers.CharField(),
-        required=True,
-    )
-    new_branches = serializers.ListField(
-        child=serializers.CharField(max_length=255),
-        required=False,
-        default=list,
-    )
-    finance = serializers.DictField(
-        child=serializers.CharField(),
-        required=False,
-        default=dict,
-    )
-    team_invites = serializers.ListField(
-        child=serializers.DictField(
-            child=serializers.CharField(),
-        ),
-        required=False,
-        default=list,
-    )
-    modules = serializers.DictField(
-        child=serializers.BooleanField(),
-        required=False,
-        default=dict,
-    )
-
-    def validate_company(self, value):
-        allowed = {'logo_url', 'currency', 'timezone', 'fiscal_year_start'}
-        for key in value:
-            if key not in allowed:
-                raise serializers.ValidationError(f"Unknown company field: {key}")
-        if 'currency' in value and len(value['currency']) != 3:
-            raise serializers.ValidationError("Currency must be a 3-letter ISO 4217 code.")
-        return value
-
-    def validate_finance(self, value):
-        allowed = {'chart_of_accounts_template', 'tax_registration_number', 'default_sales_tax'}
-        for key in value:
-            if key not in allowed:
-                raise serializers.ValidationError(f"Unknown finance field: {key}")
-        if 'default_sales_tax' in value:
-            try:
-                tax = float(value['default_sales_tax'])
-                if tax < 0 or tax > 100:
-                    raise ValueError
-            except (ValueError, TypeError):
-                raise serializers.ValidationError("default_sales_tax must be a number between 0 and 100.")
-        return value
-
-    def validate_team_invites(self, value):
-        for i, invite in enumerate(value):
-            if 'email' not in invite:
-                raise serializers.ValidationError(f"Invite {i}: missing 'email'.")
-            if 'role' not in invite:
-                raise serializers.ValidationError(f"Invite {i}: missing 'role'.")
-            if not Role.objects.filter(code=invite['role'], is_active=True).exists():
-                raise serializers.ValidationError(f"Invite {i}: invalid role code '{invite['role']}'.")
-        return value
-
-    def validate_modules(self, value):
-        allowed_modules = {'pos', 'inventory', 'accounting', 'hr'}
-        for key in value:
-            if key not in allowed_modules:
-                raise serializers.ValidationError(f"Unknown module: {key}")
-        return value

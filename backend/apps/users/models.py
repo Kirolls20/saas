@@ -15,7 +15,7 @@ class User(AbstractUser):
         blank=True,
         related_name='users'
     )
-    # Add whatever else you need
+    is_email_verified = models.BooleanField(default=False)
 
     def get_branch_ids(self):
          return list(

@@ -9,6 +9,8 @@ from rest_framework_simplejwt.views import (
     TokenRefreshView,
 )
 
+from apps.authentication.views import OnboardingCompleteView
+
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
@@ -24,4 +26,5 @@ urlpatterns = [
     path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("api/auth/", include("apps.authentication.urls")),
     path("api/public/", include("apps.public_schema.urls")),
+    path("api/onboarding/complete/", OnboardingCompleteView.as_view(), name="onboarding-complete"),
 ]

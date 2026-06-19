@@ -6,9 +6,10 @@ from rest_framework.views import APIView
 
 from apps.tenants.models import Tenant, TenantBranch, TenantModule, Invitation
 from apps.users.models import Role
+from apps.users.permissions import IsEmailVerified
 
 from .serializers import (
-    TenantRegistrationSerializer,
+    RegisterSerializer,
     LoginSerializer,
     LogoutSerializer,
     PasswordResetRequestSerializer,
@@ -26,7 +27,7 @@ class TenantRegistrationView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = TenantRegistrationSerializer(data=request.data)
+        serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         result = serializer.save()
 
@@ -106,6 +107,24 @@ class ResendVerificationView(APIView):
         }, status=status.HTTP_200_OK)
 
 
+class CurrentUserView(APIView):
+    """Return the current authenticated user's data."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        return Response({
+            'id': user.id,
+            'email': user.email,
+            'first_name': user.first_name,
+            'last_name': user.last_name,
+            'is_superuser': user.is_superuser,
+            'tenant_id': str(user.tenant_id) if user.tenant_id else None,
+            'is_email_verified': user.is_email_verified,
+            'is_onboarding_completed': user.tenant.is_onboarding_completed if user.tenant else False,
+        })
+
+
 class UserProfileView(APIView):
     """Get and update user profile."""
     permission_classes = [permissions.IsAuthenticated]
@@ -174,7 +193,7 @@ def seed_chart_of_accounts(tenant, template_name):
 
 class OnboardingCompleteView(APIView):
     """Complete the multi-step onboarding wizard in a single atomic transaction."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsEmailVerified]
 
     def post(self, request):
         # Ensure tenant is available via middleware
@@ -199,8 +218,22 @@ class OnboardingCompleteView(APIView):
             tenant.is_onboarding_completed = True
             tenant.save(update_fields=['is_onboarding_completed', 'updated_at'])
 
+        user = request.user
         return Response(
-            {'message': 'Onboarding completed successfully.', 'tenant_id': str(tenant.id)},
+            {
+                'message': 'Onboarding completed successfully.',
+                'tenant_id': str(tenant.id),
+                'user': {
+                    'id': user.id,
+                    'email': user.email,
+                    'first_name': user.first_name,
+                    'last_name': user.last_name,
+                    'is_superuser': user.is_superuser,
+                    'tenant_id': str(user.tenant_id) if user.tenant_id else None,
+                    'is_email_verified': user.is_email_verified,
+                    'is_onboarding_completed': True,
+                },
+            },
             status=status.HTTP_200_OK,
         )
 
@@ -208,6 +241,17 @@ class OnboardingCompleteView(APIView):
         company = data.get('company', {})
         finance = data.get('finance', {})
 
+        # Company identity fields (set during onboarding)
+        if 'name' in company:
+            tenant.name = company['name']
+        if 'subdomain' in company:
+            tenant.subdomain = company['subdomain']
+        if 'business_type_id' in company:
+            tenant.business_type_id = company['business_type_id']
+        if 'country_id' in company:
+            tenant.country_id = company['country_id']
+
+        # Company settings
         tenant.logo_url = company.get('logo_url', tenant.logo_url)
         tenant.currency = company.get('currency', tenant.currency)
         tenant.timezone = company.get('timezone', tenant.timezone)
@@ -218,6 +262,7 @@ class OnboardingCompleteView(APIView):
             tenant.default_sales_tax = finance['default_sales_tax']
 
         tenant.save(update_fields=[
+            'name', 'subdomain', 'business_type_id', 'country_id',
             'logo_url', 'currency', 'timezone', 'fiscal_year_start',
             'tax_registration_number', 'default_sales_tax', 'updated_at',
         ])

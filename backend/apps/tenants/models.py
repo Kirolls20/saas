@@ -1,8 +1,6 @@
 from django.db import models
-from django.contrib.auth.models import AbstractUser, PermissionsMixin, BaseUserManager
-from django.utils import timezone
+from django.utils.timezone import now as tz_now
 from django_multitenant.models import TenantModel
-from django_multitenant.utils import set_current_tenant
 import uuid
 
 
@@ -25,8 +23,8 @@ class Tenant(models.Model):
 
     is_active = models.BooleanField(default=True)
     is_suspended = models.BooleanField(default=False)
-    trial_end_date = models.DateTimeField(blank=True, null=True)
-    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    #trial_end_date = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(default=tz_now, editable=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -38,7 +36,8 @@ class Tenant(models.Model):
 
     @property
     def is_on_trial(self):
-        return self.trial_end_date is not None and self.trial_end_date > timezone.now()
+        from django.utils.timezone import now
+        return self.trial_end_date is not None and self.trial_end_date > now()
 
 
 class TenantDomain(models.Model):
@@ -49,6 +48,9 @@ class TenantDomain(models.Model):
     is_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
+
+    class TenantMeta:
+        tenant_field_name = "tenant_id"
     class Meta:
         db_table = "tenants_domain"
 
@@ -58,7 +60,6 @@ class TenantDomain(models.Model):
 
 class TenantBranch(TenantModel):
     """Model representing a branch of a tenant."""
-    tenant_id = "tenant_id"
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
     name = models.CharField(max_length=255)
@@ -72,6 +73,9 @@ class TenantBranch(TenantModel):
     is_main = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
+
+    class TenantMeta:
+        tenant_field_name = "tenant_id"
     class Meta:
         db_table = 'tenant_branches'
         ordering = ['-created_at']
@@ -88,7 +92,7 @@ class TenantBranch(TenantModel):
 
 class TenantModule(TenantModel):
     """Enabled modules/features for a tenant."""
-    tenant_id = "tenant_id"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='modules')
     name = models.CharField(max_length=50)  # e.g., 'POS', 'Inventory', 'Accounting', 'HR'
@@ -96,6 +100,9 @@ class TenantModule(TenantModel):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+
+    class TenantMeta:
+        tenant_field_name = "tenant_id"
     class Meta:
         db_table = 'tenant_modules'
         unique_together = [('tenant', 'name')]
@@ -107,7 +114,6 @@ class TenantModule(TenantModel):
 
 class Invitation(TenantModel):
     """Team invitation records for a tenant."""
-    tenant_id = "tenant_id"
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='invitations')
     email = models.EmailField()
@@ -117,6 +123,9 @@ class Invitation(TenantModel):
     created_at = models.DateTimeField(auto_now_add=True)
     accepted_at = models.DateTimeField(null=True, blank=True)
 
+
+    class TenantMeta:
+        tenant_field_name = "tenant_id"
     class Meta:
         db_table = 'invitations'
         unique_together = [('tenant', 'email')]
