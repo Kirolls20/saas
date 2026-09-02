@@ -1,4 +1,5 @@
 import type { AuthUser, AuthTokens, LoginCredentials, RegisterData } from './types';
+import type { BusinessTypeOption, CountryOption, OnboardingProfile } from '../businessProfiles';
 
 export class AuthApiError extends Error {
   status: number;
@@ -37,6 +38,8 @@ class AuthApiService {
     this.removeItem('access_token');
     this.removeItem('refresh_token');
     this.removeItem('user');
+    this.removeItem('onboarding_profile');
+    this.removeItem('pending_registration_profile');
   }
 
   setUser(user: AuthUser) { this.persistItem('user', JSON.stringify(user)); }
@@ -52,7 +55,7 @@ class AuthApiService {
   getRefreshToken(): string | null { this.loadTokens(); return this.refreshTokenValue; }
 
   private getBaseUrl(): string {
-    const envUrl = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
+    const envUrl = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL;
     return (envUrl || 'http://localhost:8000').replace(/\/$/, '');
   }
 
@@ -102,7 +105,11 @@ class AuthApiService {
   }
 
   async register(data: RegisterData) {
-    return this.request<{ message: string; tenant_id: string; user_id: string }>('/api/auth/register/', { method: 'POST', body: JSON.stringify(data) }, false);
+    const { company_name, subdomain, ...backendData } = data;
+    if (company_name || subdomain) {
+      this.persistItem('pending_registration_profile', JSON.stringify({ company_name, subdomain }));
+    }
+    return this.request<{ message: string; tenant_id: string; user_id: string }>('/api/auth/register/', { method: 'POST', body: JSON.stringify(backendData) }, false);
   }
 
   async login(credentials: LoginCredentials) {
@@ -125,9 +132,33 @@ class AuthApiService {
     return this.request<AuthUser>('/api/auth/me/');
   }
 
-  private persistItem(key: string, value: string) { try { if (typeof window !== 'undefined') localStorage.setItem(key, value); } catch {} }
-  private getStoredItem(key: string): string | null { try { if (typeof window !== 'undefined') return localStorage.getItem(key); } catch {} return null; }
-  private removeItem(key: string) { try { if (typeof window !== 'undefined') localStorage.removeItem(key); } catch {} }
+  async listBusinessTypes() {
+    return this.request<BusinessTypeOption[]>('/api/public/business-types/', {}, false);
+  }
+
+  async listCountries() {
+    return this.request<CountryOption[]>('/api/public/countries/', {}, false);
+  }
+
+  setOnboardingProfile(profile: OnboardingProfile) {
+    this.persistItem('onboarding_profile', JSON.stringify(profile));
+  }
+
+  getOnboardingProfile(): OnboardingProfile | null {
+    const raw = this.getStoredItem('onboarding_profile');
+    if (!raw) return null;
+    try { return JSON.parse(raw) as OnboardingProfile; } catch { return null; }
+  }
+
+  getPendingRegistrationProfile(): { company_name?: string; subdomain?: string } | null {
+    const raw = this.getStoredItem('pending_registration_profile');
+    if (!raw) return null;
+    try { return JSON.parse(raw) as { company_name?: string; subdomain?: string }; } catch { return null; }
+  }
+
+  private persistItem(key: string, value: string) { try { if (typeof window !== 'undefined') localStorage.setItem(key, value); } catch { return undefined; } }
+  private getStoredItem(key: string): string | null { try { if (typeof window !== 'undefined') return localStorage.getItem(key); } catch { return null; } return null; }
+  private removeItem(key: string) { try { if (typeof window !== 'undefined') localStorage.removeItem(key); } catch { return undefined; } }
 }
 
 export const api = new AuthApiService();

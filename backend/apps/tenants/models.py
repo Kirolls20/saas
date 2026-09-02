@@ -1,135 +1,233 @@
 from django.db import models
-from django.utils.timezone import now as tz_now
-from django_multitenant.models import TenantModel
-import uuid
+
+from apps.core.models import UUIDModel, TimestampedModel, TenantAwareModel
+from apps.settings_app.models import Currency
 
 
-class Tenant(models.Model):
-    """Model representing a tenant in a multi-tenant application."""
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    name = models.CharField(max_length=255)
-    subdomain = models.SlugField(max_length=255, unique=True)
-    business_type = models.ForeignKey('public_schema.BusinessType', on_delete=models.PROTECT)
-    country = models.ForeignKey('public_schema.Country', on_delete=models.PROTECT)
-    logo_url = models.URLField(blank=True, null=True)
+# ==============================================================================
+#                                TENANT MODELS
+# ==============================================================================
 
-    # Onboarding / company settings
-    currency = models.CharField(max_length=3, default='USD')  # ISO 4217
-    timezone = models.CharField(max_length=50, default='UTC')
-    fiscal_year_start = models.CharField(max_length=20, default='January')
-    tax_registration_number = models.CharField(max_length=100, blank=True)
-    default_sales_tax = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
-    is_onboarding_completed = models.BooleanField(default=False)
 
-    is_active = models.BooleanField(default=True)
-    is_suspended = models.BooleanField(default=False)
-    #trial_end_date = models.DateTimeField(blank=True, null=True)
-    created_at = models.DateTimeField(default=tz_now, editable=False)
-    updated_at = models.DateTimeField(auto_now=True)
+class BusinessType(UUIDModel):
+    name = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(max_length=120, unique=True)
+    description = models.TextField(blank=True, null=True)
+    icon = models.CharField(max_length=155, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
 
     class Meta:
-        db_table = 'tenants'
-        ordering = ['-created_at']
+        db_table = "business_types"
+        ordering = ["name"]
 
     def __str__(self):
-        return self.name or str(self.id)
-
-    @property
-    def is_on_trial(self):
-        from django.utils.timezone import now
-        return self.trial_end_date is not None and self.trial_end_date > now()
+        return self.name
 
 
-class TenantDomain(models.Model):
-    """Custom domains per tenant — shop.pharmacy.com"""
-    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="domains")
-    domain = models.CharField(max_length=253, unique=True)
-    is_primary = models.BooleanField(default=False)
-    is_verified = models.BooleanField(default=False)
-    created_at = models.DateTimeField(auto_now_add=True)
+class TenantStatus(models.TextChoices):
+    ACTIVE = "active", "Active"
+    SUSPENDED = "suspended", "Suspended"
+    TRIAL = "trial", "Trial"
+    CANCELLED = "cancelled", "Cancelled"
+    ARCHIVED = "archived", "Archived"
 
 
-    class TenantMeta:
-        tenant_field_name = "tenant_id"
+class Tenant(TimestampedModel):
+
+    # ============================================================
+    # IDENTIFICATION
+    # ============================================================
+
+    name = models.CharField(max_length=155)
+    slug = models.SlugField(max_length=155, unique=True)
+    code = models.CharField(max_length=50, unique=True)
+    legal_name = models.CharField(max_length=255, blank=True)
+
+    # ============================================================
+    # BUSINESS INFORMATION
+    # ============================================================
+
+    business_type = models.ForeignKey(
+        BusinessType,
+        on_delete=models.PROTECT,
+        related_name="tenants",
+    )
+    tax_id = models.CharField(max_length=100, blank=True)
+
+    # ============================================================
+    # CONTACT INFORMATION
+    # ============================================================
+
+    phone = models.CharField(max_length=30, blank=True)
+    email = models.EmailField(blank=True)
+    website = models.URLField(blank=True)
+
+    # ============================================================
+    # ADDRESS
+    # ============================================================
+
+    address = models.TextField(blank=True)
+    country = models.ForeignKey(
+        "settings_app.Country",
+        on_delete=models.PROTECT,
+        related_name="tenants",
+    )
+    city = models.CharField(max_length=100, blank=True)
+    postal_code = models.CharField(max_length=20, blank=True)
+
+    # ============================================================
+    # LOCALIZATION
+    # ============================================================
+
+    timezone = models.CharField(max_length=64, default="Africa/Cairo")
+    currency = models.ForeignKey(
+        Currency,
+        on_delete=models.PROTECT,
+        related_name="tenants",
+    )
+    language = models.CharField(max_length=10, default="en")
+    date_format = models.CharField(max_length=30, default="YYYY-MM-DD")
+    time_format = models.CharField(max_length=10, default="24h")
+
+    # ============================================================
+    # BRANDING
+    # ============================================================
+
+    logo = models.ImageField(upload_to="tenants/logos/", blank=True, null=True)
+
+    # ============================================================
+    # STATUS
+    # ============================================================
+
+    status = models.CharField(
+        max_length=20,
+        choices=TenantStatus.choices,
+        default=TenantStatus.TRIAL,
+    )
+    is_active = models.BooleanField(default=True)
+
     class Meta:
-        db_table = "tenants_domain"
+        db_table = "tenants"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class TenantDomain(TenantAwareModel):
+    domain = models.CharField(max_length=155, unique=True)  # fixed typo: was "domian"
+    is_primary = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "tenant_domains"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant"],
+                condition=models.Q(is_primary=True),
+                name="uq_tenant_domain_one_primary_per_tenant",
+            ),
+        ]
 
     def __str__(self):
         return self.domain
 
 
-class TenantBranch(TenantModel):
-    """Model representing a branch of a tenant."""
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
-    name = models.CharField(max_length=255)
-    code = models.CharField(max_length=20, blank=True)
-    address = models.TextField(blank=True)
-    city = models.CharField(max_length=100, blank=True)
+class Branch(TenantAwareModel):
+    name = models.CharField(max_length=155)
+    code = models.CharField(max_length=100)
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
-    tax_registration_number = models.CharField(max_length=100, blank=True)
+    address = models.TextField(blank=True)
+    city = models.CharField(max_length=155)
+    timezone = models.CharField(max_length=64, default="Africa/Cairo")
     is_active = models.BooleanField(default=True)
-    is_main = models.BooleanField(default=False)
-    created_at = models.DateTimeField(auto_now_add=True)
 
-
-    class TenantMeta:
-        tenant_field_name = "tenant_id"
     class Meta:
-        db_table = 'tenant_branches'
-        ordering = ['-created_at']
-        indexes = [models.Index(fields=["tenant"])]
-
-    def save(self, *args, **kwargs):
-        if not self.code:
-            self.code = f"BR{str(self.id)[:6].upper()}"
-        super().save(*args, **kwargs)
+        db_table = "branches"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "code"],
+                name="unique_branch_code_per_tenant",
+            ),
+        ]
 
     def __str__(self):
-        return self.name or str(self.id)
+        return self.name
 
 
-class TenantModule(TenantModel):
-    """Enabled modules/features for a tenant."""
-
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='modules')
-    name = models.CharField(max_length=50)  # e.g., 'POS', 'Inventory', 'Accounting', 'HR'
-    is_enabled = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+class InvitationStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    ACCEPTED = "accepted", "Accepted"
+    EXPIRED = "expired", "Expired"
+    REVOKED = "revoked", "Revoked"
 
 
-    class TenantMeta:
-        tenant_field_name = "tenant_id"
-    class Meta:
-        db_table = 'tenant_modules'
-        unique_together = [('tenant', 'name')]
-        indexes = [models.Index(fields=['tenant'])]
-
-    def __str__(self):
-        return f"{self.tenant.name} - {self.name}"
-
-
-class Invitation(TenantModel):
-    """Team invitation records for a tenant."""
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='invitations')
+class TenantInvitation(TenantAwareModel):
     email = models.EmailField()
-    role = models.CharField(max_length=50)  # e.g., 'BRANCH_MANAGER', 'CASHIER', 'ACCOUNTANT'
-    is_accepted = models.BooleanField(default=False)
-    invited_by = models.ForeignKey('users.User', on_delete=models.SET_NULL, null=True, related_name='sent_invitations')
-    created_at = models.DateTimeField(auto_now_add=True)
+    token_hash = models.CharField(max_length=128, unique=True)
+    expires_at = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True, blank=True)
 
+    invited_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.PROTECT,
+        related_name="sent_tenant_invitations",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=InvitationStatus.choices,
+        default=InvitationStatus.PENDING,
+    )
 
-    class TenantMeta:
-        tenant_field_name = "tenant_id"
     class Meta:
-        db_table = 'invitations'
-        unique_together = [('tenant', 'email')]
-        indexes = [models.Index(fields=['tenant'])]
+        db_table = "tenant_invitations"
+        indexes = [
+            models.Index(fields=["tenant", "email"], name="tenant_inv_email_idx"),
+            models.Index(fields=["tenant", "status"], name="tenant_inv_status_idx"),
+            models.Index(fields=["expires_at"], name="tenant_inv_expires_idx"),
+        ]
 
     def __str__(self):
-        return f"Invitation: {self.email} -> {self.role}"
+        return f"{self.email} -> {self.status}"
+
+
+class TenantAPIKey(TenantAwareModel):
+    name = models.CharField(max_length=100)
+    key_prefix = models.CharField(max_length=12)
+    key_hash = models.CharField(max_length=128, unique=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "tenant_api_keys"
+        indexes = [
+            models.Index(fields=["tenant", "is_active"], name="tenant_api_active_idx"),
+            models.Index(fields=["key_prefix"], name="tenant_api_prefix_idx"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class TenantUserBranch(TenantAwareModel):
+    tenant_user = models.ForeignKey(
+        "accounts.TenantUser",
+        on_delete=models.PROTECT,
+        related_name="branch_access",
+    )
+    branch = models.ForeignKey(
+        Branch,
+        on_delete=models.CASCADE,
+        related_name="tenant_user_access",
+    )
+
+    class Meta:
+        db_table = "tenant_user_branch"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "tenant_user", "branch"],
+                name="unique_tenant_user_branch",
+            ),
+        ]

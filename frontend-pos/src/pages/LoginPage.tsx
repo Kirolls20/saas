@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
 
 export default function LoginPage() {
@@ -9,60 +9,60 @@ export default function LoginPage() {
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  // Display any success message from registration redirect
   const successMessage = (location.state as { message?: string })?.message;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      await login({ email: formData.email, password: formData.password });
-      // After successful login, the user will be redirected by the router guard
-      // based on their onboarding status. We navigate to / to trigger the guard.
+      await login(formData);
       navigate('/', { replace: true });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Login failed';
-      setError(message);
+      setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ maxWidth: 480, margin: '80px auto', padding: 24, border: '1px solid #ddd', borderRadius: 8 }}>
-      <h1>Login</h1>
-      {successMessage && <div style={{ color: 'green', marginBottom: 16 }}>{successMessage}</div>}
-      {error && <div style={{ color: 'red', marginBottom: 16 }}>{error}</div>}
-      <form onSubmit={handleSubmit}>
-        <div style={{ marginBottom: 12 }}>
-          <label>Email</label>
-          <input
-            type="email"
-            value={formData.email}
-            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-            required
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
+    <main className="auth-shell">
+      <section className="auth-panel auth-panel--compact">
+        <div>
+          <p className="eyebrow">Welcome back</p>
+          <h1>Sign in to your POS workspace</h1>
+          <p className="muted">Continue to the dashboard configured for your business type.</p>
         </div>
-        <div style={{ marginBottom: 12 }}>
-          <label>Password</label>
-          <input
-            type="password"
-            value={formData.password}
-            onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-            required
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
-        </div>
-        <button type="submit" disabled={loading} style={{ padding: '10px 20px' }}>
-          {loading ? 'Logging in...' : 'Login'}
-        </button>
-      </form>
-      <p style={{ marginTop: 16 }}>
-        Do not have an account? <a href="/register">Register</a>
-      </p>
-    </div>
+
+        {successMessage && <div className="notice notice--success">{successMessage}</div>}
+        {error && <div className="notice notice--error">{error}</div>}
+
+        <form className="form-grid" onSubmit={handleSubmit}>
+          <label>
+            Email
+            <input
+              type="email"
+              value={formData.email}
+              onChange={(event) => setFormData({ ...formData, email: event.target.value })}
+              required
+            />
+          </label>
+          <label>
+            Password
+            <input
+              type="password"
+              value={formData.password}
+              onChange={(event) => setFormData({ ...formData, password: event.target.value })}
+              required
+            />
+          </label>
+          <button className="primary-action" disabled={loading} type="submit">
+            {loading ? 'Signing in...' : 'Sign in'}
+          </button>
+        </form>
+
+        <p className="auth-link">New here? <Link to="/register">Create an account</Link></p>
+      </section>
+    </main>
   );
 }

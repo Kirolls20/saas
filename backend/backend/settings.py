@@ -15,7 +15,7 @@ SECRET_KEY = 'django-insecure-f(_1v$dn+*15p9qw+6$uuox++m-+5ark*$f^%wr8=-46rd#m(u
 DEBUG = True
 
 ALLOWED_HOSTS = []
-AUTH_USER_MODEL = 'users.User'
+
 
 # Application definition
 
@@ -35,16 +35,20 @@ INSTALLED_APPS = [
 
     # local apps
     'apps.core',
-    'apps.authentication',
     'apps.inventory',
     'apps.pos',
     'apps.sales',
     'apps.suppliers',
-    'apps.users',
     'apps.notifications',
     'apps.payments',
-    'apps.public_schema', 
-    'apps.tenants',  
+    'apps.tenants',
+    'apps.business_profiles',
+    'apps.customers',
+    'apps.reports',
+    'apps.saas_billing',
+    'apps.settings_app',
+    'apps.accounts',
+    'apps.permissions'
 
 ]
 

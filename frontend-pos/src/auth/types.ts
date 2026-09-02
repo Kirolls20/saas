@@ -25,9 +25,11 @@ export interface RegisterData {
   username: string;
   admin_email: string;
   admin_password: string;
-  admin_first_name: string;
-  admin_last_name?: string;
-  admin_phone?: string;
+  //admin_first_name: string;
+  //admin_last_name?: string;
+  //admin_phone?: string;
+  //company_name?: string;
+  //subdomain?: string;
 }
 
 export interface AuthState {
@@ -40,6 +42,7 @@ export interface AuthState {
 export interface AuthContextValue extends AuthState {
   login: (credentials: LoginCredentials) => Promise<void>;
   register: (data: RegisterData) => Promise<void>;
+  completeOnboarding: (payload: unknown) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }

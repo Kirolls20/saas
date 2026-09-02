@@ -39,8 +39,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    const user = api.getUser();
-    if (user) setState(prev => ({ ...prev, user, isOnboardingCompleted: user.is_onboarding_completed }));
+    const user = await api.fetchCurrentUser();
+    api.setUser(user);
+    setState(prev => ({ ...prev, user, isOnboardingCompleted: user.is_onboarding_completed }));
   }, []);
 
   return <AuthContext.Provider value={{ ...state, login, register, logout, refreshUser }}>{children}</AuthContext.Provider>;

@@ -1,253 +1,277 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth, api } from '../auth';
+import { api, useAuth } from '../auth';
+import {
+  DETAIL_LABELS,
+  FALLBACK_BUSINESS_TYPES,
+  FALLBACK_COUNTRIES,
+  dashboardPathFor,
+  getBusinessMeta,
+  normalizeBusinessCode,
+  type BusinessTypeOption,
+  type CountryOption,
+  type OnboardingProfile,
+} from '../businessProfiles';
+
+function toSubdomain(value: string) {
+  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+}
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
-  const { refreshUser } = useAuth();
-  const [step, setStep] = useState<number>(1);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Company step
+  const { completeOnboarding } = useAuth();
+  const pendingProfile = api.getPendingRegistrationProfile();
+  const [step, setStep] = useState(1);
+  const [businessTypes, setBusinessTypes] = useState<BusinessTypeOption[]>(FALLBACK_BUSINESS_TYPES);
+  const [countries, setCountries] = useState<CountryOption[]>(FALLBACK_COUNTRIES);
   const [company, setCompany] = useState({
-    name: '',
-    subdomain: '',
+    name: pendingProfile?.company_name || '',
+    subdomain: pendingProfile?.subdomain || '',
     business_type_id: '',
-    country_id: '',
+    country_id: FALLBACK_COUNTRIES[0].id,
     currency: 'EGP',
     timezone: 'Africa/Cairo',
   });
+  const [branches, setBranches] = useState<string[]>(['Main Branch']);
+  const [businessDetails, setBusinessDetails] = useState<Record<string, string>>({});
+  const [modules, setModules] = useState(getBusinessMeta('OTHER').modules);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  // Branches step
-  const [branches, setBranches] = useState<string[]>(['']);
+  useEffect(() => {
+    api.listBusinessTypes().then((items) => {
+      if (items.length > 0) setBusinessTypes(items);
+    }).catch(() => undefined);
+    api.listCountries().then((items) => {
+      if (items.length > 0) {
+        setCountries(items);
+        setCompany((current) => ({ ...current, country_id: current.country_id || items[0].id }));
+      }
+    }).catch(() => undefined);
+  }, []);
 
-  // Finance step
-  const [finance, setFinance] = useState({
-    chart_of_accounts_template: 'standard',
-    tax_registration_number: '',
-    default_sales_tax: '',
-  });
+  const selectedType = useMemo(
+    () => businessTypes.find((type) => type.id === company.business_type_id),
+    [businessTypes, company.business_type_id],
+  );
+  const selectedMeta = getBusinessMeta(selectedType?.code, selectedType?.name);
 
-  // Modules step
-  const [modules, setModules] = useState({
-    pos: true,
-    inventory: false,
-    accounting: false,
-    hr: false,
-  });
+  const selectType = (type: BusinessTypeOption) => {
+    const meta = getBusinessMeta(type.code, type.name);
+    setCompany({ ...company, business_type_id: type.id });
+    setModules(meta.modules);
+    setBusinessDetails({});
+  };
 
-  const addBranch = () => setBranches([...branches, '']);
-  const updateBranch = (index: number, value: string) => {
-    const newBranches = [...branches];
-    newBranches[index] = value;
-    setBranches(newBranches);
+  const validateStep = () => {
+    setError(null);
+    if (step === 1 && (!company.name.trim() || !company.subdomain.trim() || !company.country_id || !company.currency.trim())) {
+      setError('Complete the company name, subdomain, country, and currency before continuing.');
+      return false;
+    }
+    if (step === 2 && !company.business_type_id) {
+      setError('Choose the business type that best matches this POS workspace.');
+      return false;
+    }
+    if (step === 3) {
+      const missing = selectedMeta.requiredFields.find((field) => !businessDetails[field]?.trim());
+      if (missing) {
+        setError(`${DETAIL_LABELS[missing] || missing} is required for ${selectedMeta.label}.`);
+        return false;
+      }
+      if (!branches.some((branch) => branch.trim())) {
+        setError('Add at least one branch or location.');
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const nextStep = () => {
+    if (validateStep()) setStep((current) => Math.min(current + 1, 4));
   };
 
   const handleComplete = async () => {
-    setError(null);
+    if (!validateStep() || !selectedType) return;
+    const profile: OnboardingProfile = {
+      companyName: company.name.trim(),
+      subdomain: company.subdomain.trim(),
+      businessTypeId: selectedType.id,
+      businessTypeCode: normalizeBusinessCode(selectedType.code, selectedType.name),
+      businessTypeName: selectedType.name,
+      dashboardKind: selectedMeta.kind,
+      countryId: company.country_id,
+      currency: company.currency.trim().toUpperCase(),
+      timezone: company.timezone,
+      branches: branches.map((branch) => branch.trim()).filter(Boolean),
+      businessDetails,
+      modules,
+    };
+    const payload = {
+      company: {
+        name: profile.companyName,
+        subdomain: profile.subdomain,
+        business_type_id: profile.businessTypeId,
+        country_id: profile.countryId,
+        currency: profile.currency,
+        timezone: profile.timezone,
+      },
+      new_branches: profile.branches,
+      finance: {
+        chart_of_accounts_template: profile.dashboardKind,
+        tax_registration_number: businessDetails.licenseNumber || '',
+        default_sales_tax: '',
+      },
+      modules,
+      business_details: businessDetails,
+      team_invites: [],
+    };
+
     setLoading(true);
+    setError(null);
     try {
-      await api.completeOnboarding({
-        company,
-        new_branches: branches.filter((b) => b.trim() !== ''),
-        finance,
-        modules,
-        team_invites: [],
-      });
-      // After successful onboarding, update user state and redirect
-      navigate('/dashboard', { replace: true });
+      api.setOnboardingProfile(profile);
+      await completeOnboarding(payload);
+      navigate(dashboardPathFor(profile), { replace: true });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Onboarding failed';
-      setError(msg);
+      setError(err instanceof Error ? err.message : 'Onboarding failed');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ maxWidth: 600, margin: '60px auto', padding: 24, border: '1px solid #ddd', borderRadius: 8 }}>
-      <h1>Onboarding</h1>
-      {error && <div style={{ color: 'red', marginBottom: 16 }}>{error}</div>}
+    <main className="workspace-shell">
+      <section className="onboarding-layout">
+        <aside className="setup-sidebar">
+          <p className="eyebrow">Tenant setup</p>
+          <h1>Configure the right POS dashboard</h1>
+          <div className="step-list">
+            {['Company', 'Business type', 'Details', 'Modules'].map((label, index) => (
+              <span className={step === index + 1 ? 'step-pill step-pill--active' : 'step-pill'} key={label}>
+                {index + 1}. {label}
+              </span>
+            ))}
+          </div>
+        </aside>
 
-      <div style={{ marginBottom: 24 }}>
-        <strong>Step {step} of 4</strong>
-      </div>
+        <section className="setup-card">
+          {error && <div className="notice notice--error">{error}</div>}
 
-      {step === 1 && (
-        <div>
-          <h2>Company Information</h2>
-          <div style={{ marginBottom: 12 }}>
-            <label>Company Name *</label>
-            <input
-              value={company.name}
-              onChange={(e) => setCompany({ ...company, name: e.target.value })}
-              required
-              style={{ width: '100%', padding: 8, marginTop: 4 }}
-            />
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>Subdomain *</label>
-            <input
-              value={company.subdomain}
-              onChange={(e) => setCompany({ ...company, subdomain: e.target.value })}
-              required
-              style={{ width: '100%', padding: 8, marginTop: 4 }}
-            />
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>Business Type ID</label>
-            <input
-              value={company.business_type_id}
-              onChange={(e) => setCompany({ ...company, business_type_id: e.target.value })}
-              style={{ width: '100%', padding: 8, marginTop: 4 }}
-            />
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>Country ID</label>
-            <input
-              value={company.country_id}
-              onChange={(e) => setCompany({ ...company, country_id: e.target.value })}
-              style={{ width: '100%', padding: 8, marginTop: 4 }}
-            />
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>Currency (3-letter code)</label>
-            <input
-              value={company.currency}
-              maxLength={3}
-              onChange={(e) => setCompany({ ...company, currency: e.target.value.toUpperCase() })}
-              style={{ width: '100%', padding: 8, marginTop: 4 }}
-            />
-          </div>
-          <button onClick={() => setStep(2)} style={{ padding: '10px 20px' }}>
-            Next
-          </button>
-        </div>
-      )}
-
-      {step === 2 && (
-        <div>
-          <h2>Branches</h2>
-          {branches.map((branch, index) => (
-            <div key={index} style={{ marginBottom: 12 }}>
-              <label>Branch {index + 1}</label>
-              <input
-                value={branch}
-                onChange={(e) => updateBranch(index, e.target.value)}
-                style={{ width: '100%', padding: 8, marginTop: 4 }}
-              />
+          {step === 1 && (
+            <div className="form-grid form-grid--two">
+              <label className="span-two">
+                Company name
+                <input
+                  value={company.name}
+                  onChange={(event) => setCompany({ ...company, name: event.target.value, subdomain: company.subdomain || toSubdomain(event.target.value) })}
+                  required
+                />
+              </label>
+              <label>
+                Subdomain
+                <input value={company.subdomain} onChange={(event) => setCompany({ ...company, subdomain: toSubdomain(event.target.value) })} required />
+              </label>
+              <label>
+                Country
+                <select value={company.country_id} onChange={(event) => setCompany({ ...company, country_id: event.target.value })}>
+                  {countries.map((country) => <option key={country.id} value={country.id}>{country.name}</option>)}
+                </select>
+              </label>
+              <label>
+                Currency
+                <input maxLength={3} value={company.currency} onChange={(event) => setCompany({ ...company, currency: event.target.value.toUpperCase() })} required />
+              </label>
+              <label>
+                Timezone
+                <input value={company.timezone} onChange={(event) => setCompany({ ...company, timezone: event.target.value })} required />
+              </label>
             </div>
-          ))}
-          <button onClick={addBranch} style={{ padding: '6px 12px', marginBottom: 12 }} type="button">
-            + Add Branch
-          </button>
-          <div>
-            <button onClick={() => setStep(1)} style={{ padding: '10px 20px', marginRight: 8 }} type="button">
-              Back
-            </button>
-            <button onClick={() => setStep(3)} style={{ padding: '10px 20px' }} type="button">
-              Next
-            </button>
-          </div>
-        </div>
-      )}
+          )}
 
-      {step === 3 && (
-        <div>
-          <h2>Finance Setup</h2>
-          <div style={{ marginBottom: 12 }}>
-            <label>Chart of Accounts Template</label>
-            <select
-              value={finance.chart_of_accounts_template}
-              onChange={(e) => setFinance({ ...finance, chart_of_accounts_template: e.target.value })}
-              style={{ width: '100%', padding: 8, marginTop: 4 }}
-            >
-              <option value="standard">Standard</option>
-              <option value="detailed">Detailed</option>
-            </select>
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>Tax Registration Number</label>
-            <input
-              value={finance.tax_registration_number}
-              onChange={(e) => setFinance({ ...finance, tax_registration_number: e.target.value })}
-              style={{ width: '100%', padding: 8, marginTop: 4 }}
-            />
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>Default Sales Tax (%)</label>
-            <input
-              type="number"
-              value={finance.default_sales_tax}
-              onChange={(e) => setFinance({ ...finance, default_sales_tax: e.target.value })}
-              style={{ width: '100%', padding: 8, marginTop: 4 }}
-            />
-          </div>
-          <div>
-            <button onClick={() => setStep(2)} style={{ padding: '10px 20px', marginRight: 8 }} type="button">
-              Back
-            </button>
-            <button onClick={() => setStep(4)} style={{ padding: '10px 20px' }} type="button">
-              Next
-            </button>
-          </div>
-        </div>
-      )}
+          {step === 2 && (
+            <div className="business-grid">
+              {businessTypes.map((type) => {
+                const meta = getBusinessMeta(type.code, type.name);
+                const active = company.business_type_id === type.id;
+                return (
+                  <button
+                    className={active ? 'business-card business-card--active' : 'business-card'}
+                    key={type.id}
+                    onClick={() => selectType(type)}
+                    style={{ '--accent-color': meta.accent } as CSSProperties}
+                    type="button"
+                  >
+                    <span>{meta.eyebrow}</span>
+                    <strong>{type.name}</strong>
+                    <small>{type.description || meta.description}</small>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-      {step === 4 && (
-        <div>
-          <h2>Modules</h2>
-          <div style={{ marginBottom: 12 }}>
-            <label>
-              <input
-                type="checkbox"
-                checked={modules.pos}
-                onChange={(e) => setModules({ ...modules, pos: e.target.checked })}
-              />{' '}
-              POS
-            </label>
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>
-              <input
-                type="checkbox"
-                checked={modules.inventory}
-                onChange={(e) => setModules({ ...modules, inventory: e.target.checked })}
-              />{' '}
-              Inventory
-            </label>
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>
-              <input
-                type="checkbox"
-                checked={modules.accounting}
-                onChange={(e) => setModules({ ...modules, accounting: e.target.checked })}
-              />{' '}
-              Accounting
-            </label>
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label>
-              <input
-                type="checkbox"
-                checked={modules.hr}
-                onChange={(e) => setModules({ ...modules, hr: e.target.checked })}
-              />{' '}
-              HR
-            </label>
-          </div>
-          <div>
-            <button onClick={() => setStep(3)} style={{ padding: '10px 20px', marginRight: 8 }} type="button">
+          {step === 3 && (
+            <div className="form-grid form-grid--two">
+              <div className="span-two section-heading">
+                <p className="eyebrow">{selectedMeta.label}</p>
+                <h2>{selectedMeta.description}</h2>
+              </div>
+              {selectedMeta.requiredFields.map((field) => (
+                <label key={field}>
+                  {DETAIL_LABELS[field] || field}
+                  <input value={businessDetails[field] || ''} onChange={(event) => setBusinessDetails({ ...businessDetails, [field]: event.target.value })} required />
+                </label>
+              ))}
+              <div className="span-two branch-list">
+                {branches.map((branch, index) => (
+                  <label key={index}>
+                    Branch {index + 1}
+                    <input
+                      value={branch}
+                      onChange={(event) => {
+                        const next = [...branches];
+                        next[index] = event.target.value;
+                        setBranches(next);
+                      }}
+                    />
+                  </label>
+                ))}
+                <button className="secondary-action" onClick={() => setBranches([...branches, ''])} type="button">Add branch</button>
+              </div>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="module-grid">
+              {Object.entries(modules).map(([key, value]) => (
+                <label className="module-toggle" key={key}>
+                  <input
+                    type="checkbox"
+                    checked={value}
+                    onChange={(event) => setModules({ ...modules, [key]: event.target.checked })}
+                  />
+                  <span>{key.toUpperCase()}</span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          <div className="setup-actions">
+            <button className="secondary-action" disabled={step === 1 || loading} onClick={() => setStep((current) => Math.max(current - 1, 1))} type="button">
               Back
             </button>
-            <button onClick={handleComplete} disabled={loading} style={{ padding: '10px 20px' }} type="button">
-              {loading ? 'Completing...' : 'Complete Onboarding'}
-            </button>
+            {step < 4 ? (
+              <button className="primary-action" onClick={nextStep} type="button">Continue</button>
+            ) : (
+              <button className="primary-action" disabled={loading} onClick={handleComplete} type="button">
+                {loading ? 'Completing...' : 'Open dashboard'}
+              </button>
+            )}
           </div>
-        </div>
-      )}
-    </div>
+        </section>
+      </section>
+    </main>
   );
 }

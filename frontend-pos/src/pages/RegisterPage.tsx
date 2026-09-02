@@ -1,12 +1,18 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
+
+function toSubdomain(value: string) {
+  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+}
 
 export default function RegisterPage() {
   const navigate = useNavigate();
   const { register } = useAuth();
-  const [token, setToken] = useState('');
+  const [token, setToken] = useState(() => new URLSearchParams(window.location.search).get('token') || '');
   const [formData, setFormData] = useState({
+    company_name: '',
+    subdomain: '',
     username: '',
     admin_email: '',
     admin_password: '',
@@ -17,111 +23,121 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    // Extract token from ?token=... query param
-    const params = new URLSearchParams(window.location.search);
-    const t = params.get('token');
-    if (t) setToken(t);
-  }, []);
+  const updateCompanyName = (company_name: string) => {
+    setFormData((current) => ({
+      ...current,
+      company_name,
+      subdomain: current.subdomain || toSubdomain(company_name),
+    }));
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setError(null);
     setLoading(true);
     try {
       await register({ ...formData, provisioning_token: token });
-      // Registration successful — user must verify email before login
-      navigate('/login', { state: { message: 'Registration successful! Please check your email to verify your account before logging in.' } });
+      navigate('/login', {
+        state: { message: 'Registration successful. Verify your email, then sign in to finish onboarding.' },
+      });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Registration failed';
-      setError(message);
+      setError(err instanceof Error ? err.message : 'Registration failed');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ maxWidth: 480, margin: '80px auto', padding: 24, border: '1px solid #ddd', borderRadius: 8 }}>
-      <h1>Register</h1>
-      {error && <div style={{ color: 'red', marginBottom: 16 }}>{error}</div>}
-      <form onSubmit={handleSubmit}>
-        <div style={{ marginBottom: 12 }}>
-          <label>Provisioning Token</label>
-          <input
-            type="text"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            required
-            placeholder="Paste your token here"
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
+    <main className="auth-shell">
+      <section className="auth-panel">
+        <div className="auth-heading">
+          <p className="eyebrow">Start your workspace</p>
+          <h1>Create your POS account</h1>
+          <p className="muted">Capture the admin profile and basic business identity before onboarding configures the dashboard.</p>
         </div>
-        <div style={{ marginBottom: 12 }}>
-          <label>Username *</label>
-          <input
-            type="text"
-            value={formData.username}
-            onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-            required
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
-        </div>
-        <div style={{ marginBottom: 12 }}>
-          <label>Email *</label>
-          <input
-            type="email"
-            value={formData.admin_email}
-            onChange={(e) => setFormData({ ...formData, admin_email: e.target.value })}
-            required
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
-        </div>
-        <div style={{ marginBottom: 12 }}>
-          <label>Password *</label>
-          <input
-            type="password"
-            value={formData.admin_password}
-            onChange={(e) => setFormData({ ...formData, admin_password: e.target.value })}
-            required
-            minLength={8}
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
-        </div>
-        <div style={{ marginBottom: 12 }}>
-          <label>First Name *</label>
-          <input
-            type="text"
-            value={formData.admin_first_name}
-            onChange={(e) => setFormData({ ...formData, admin_first_name: e.target.value })}
-            required
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
-        </div>
-        <div style={{ marginBottom: 12 }}>
-          <label>Last Name</label>
-          <input
-            type="text"
-            value={formData.admin_last_name}
-            onChange={(e) => setFormData({ ...formData, admin_last_name: e.target.value })}
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
-        </div>
-        <div style={{ marginBottom: 12 }}>
-          <label>Phone</label>
-          <input
-            type="tel"
-            value={formData.admin_phone}
-            onChange={(e) => setFormData({ ...formData, admin_phone: e.target.value })}
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
-        </div>
-        <button type="submit" disabled={loading} style={{ padding: '10px 20px' }}>
-          {loading ? 'Registering...' : 'Register'}
-        </button>
-      </form>
-      <p style={{ marginTop: 16 }}>
-        Already have an account? <a href="/login">Login</a>
-      </p>
-    </div>
+
+        {error && <div className="notice notice--error">{error}</div>}
+
+        <form className="form-grid form-grid--two" onSubmit={handleSubmit}>
+          <label className="span-two">
+            Provisioning token
+            <input
+              type="text"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder="Paste your token"
+              required
+            />
+          </label>
+          <label>
+            Business name
+            <input value={formData.company_name} onChange={(event) => updateCompanyName(event.target.value)} required />
+          </label>
+          <label>
+            Workspace subdomain
+            <input
+              value={formData.subdomain}
+              onChange={(event) => setFormData({ ...formData, subdomain: toSubdomain(event.target.value) })}
+              required
+            />
+          </label>
+          <label>
+            First name
+            <input
+              value={formData.admin_first_name}
+              onChange={(event) => setFormData({ ...formData, admin_first_name: event.target.value })}
+              required
+            />
+          </label>
+          <label>
+            Last name
+            <input
+              value={formData.admin_last_name}
+              onChange={(event) => setFormData({ ...formData, admin_last_name: event.target.value })}
+            />
+          </label>
+          <label>
+            Email
+            <input
+              type="email"
+              value={formData.admin_email}
+              onChange={(event) => setFormData({ ...formData, admin_email: event.target.value })}
+              required
+            />
+          </label>
+          <label>
+            Phone
+            <input
+              type="tel"
+              value={formData.admin_phone}
+              onChange={(event) => setFormData({ ...formData, admin_phone: event.target.value })}
+            />
+          </label>
+          <label>
+            Username
+            <input
+              value={formData.username}
+              onChange={(event) => setFormData({ ...formData, username: event.target.value })}
+              required
+            />
+          </label>
+          <label>
+            Password
+            <input
+              type="password"
+              value={formData.admin_password}
+              onChange={(event) => setFormData({ ...formData, admin_password: event.target.value })}
+              minLength={8}
+              required
+            />
+          </label>
+          <button className="primary-action span-two" disabled={loading} type="submit">
+            {loading ? 'Creating account...' : 'Create account'}
+          </button>
+        </form>
+
+        <p className="auth-link">Already registered? <Link to="/login">Sign in</Link></p>
+      </section>
+    </main>
   );
 }
