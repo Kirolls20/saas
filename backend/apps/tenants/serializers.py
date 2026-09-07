@@ -4,8 +4,6 @@ from .models import (
     Tenant,
     TenantDomain,
     Branch,
-    WarehouseType,
-    Warehouse,
     TenantInvitation,
     TenantAPIKey,
     TenantUserBranch,
@@ -101,38 +99,6 @@ class BranchSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
-class WarehouseTypeSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = WarehouseType
-        fields = [
-            "id",
-            "tenant",
-            "name",
-            "created_at",
-            "updated_at",
-        ]
-        read_only_fields = ["id", "created_at", "updated_at"]
-
-
-class WarehouseSerializer(serializers.ModelSerializer):
-    branch_detail = BranchSerializer(source="branch", read_only=True)
-    warehouse_type_detail = WarehouseTypeSerializer(source="warehouse_type", read_only=True)
-
-    class Meta:
-        model = Warehouse
-        fields = [
-            "id",
-            "tenant",
-            "branch",
-            "branch_detail",
-            "name",
-            "code",
-            "warehouse_type",
-            "warehouse_type_detail",
-            "created_at",
-            "updated_at",
-        ]
-        read_only_fields = ["id", "created_at", "updated_at"]
 
 
 class TenantInvitationSerializer(serializers.ModelSerializer):

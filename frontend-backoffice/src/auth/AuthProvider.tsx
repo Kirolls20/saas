@@ -1,16 +1,11 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { api } from './api-service';
-import type { AuthState, AuthContextValue } from './types';
+import type { AuthState, AuthContextValue, RegisterData, RegisterResponse } from './types';
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<AuthState>({
-    user: null,
-    isAuthenticated: false,
-    isLoading: true,
-    isOnboardingCompleted: false,
-  });
+  const [state, setState] = useState<AuthState>({ user: null, isAuthenticated: false, isLoading: true, isOnboardingCompleted: false });
 
   useEffect(() => {
     const user = api.getUser();
@@ -29,7 +24,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setState({ user: res.user, isAuthenticated: true, isLoading: false, isOnboardingCompleted: res.user.is_onboarding_completed });
   }, []);
 
-  const register = useCallback(async (data: { provisioning_token: string; username: string; admin_email: string; admin_password: string; admin_first_name: string; admin_last_name?: string; admin_phone?: string }) => { await api.register(data); }, []);
+  const register = useCallback(async (data: RegisterData): Promise<RegisterResponse> => {
+    return await api.register(data);
+  }, []);
 
   const logout = useCallback(async () => {
     const refresh = api.getRefreshToken();
@@ -38,11 +35,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setState({ user: null, isAuthenticated: false, isLoading: false, isOnboardingCompleted: false });
   }, []);
 
-  const refreshUser = useCallback(async () => {
-    const user = await api.fetchCurrentUser();
-    api.setUser(user);
-    setState(prev => ({ ...prev, user, isOnboardingCompleted: user.is_onboarding_completed }));
-  }, []);
+  const refreshUser = useCallback(async () => { setState(prev => ({ ...prev })); }, []);
 
   return <AuthContext.Provider value={{ ...state, login, register, logout, refreshUser }}>{children}</AuthContext.Provider>;
 }

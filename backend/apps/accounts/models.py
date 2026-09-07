@@ -5,8 +5,6 @@ from django.contrib.auth.models import AbstractUser
 from django.utils import timezone
 from django.contrib.auth.base_user  import BaseUserManager
 from apps.core.models import UUIDModel, TenantAwareModel
-
-
 # ==============================================================================
 #                                ACCOUNTS MODELS
 # ==============================================================================
@@ -42,12 +40,15 @@ class UserManager(BaseUserManager):
 
 
 
+class UserStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    ACTIVE = "active", "Active"
+    SUSPENDED = "suspended", "Suspended"
+    DISABLED = "disabled", "Disabled"
+
+
 class User(AbstractUser):
-    """
-    Global identity. NOT tenant-scoped — a single user can belong to
-    multiple tenants via TenantUser. Tenant context is carried on the
-    JWT (tenant claim), not on the user record itself.
-    """
+   
 
     # Overrides AbstractUser's default AutoField PK to match the UUID
     # convention used everywhere else in the system, and to avoid leaking
@@ -86,6 +87,18 @@ class User(AbstractUser):
     is_active = models.BooleanField(default=True, db_index=True)
     is_staff = models.BooleanField(default=False)
     is_superuser = models.BooleanField(default=False)
+
+    # ============================================================
+    # USER LIFECYCLE — separate from is_active (which is Django's global
+    # "can this account authenticate" flag).
+    # ============================================================
+
+    user_status = models.CharField(
+        max_length=20,
+        choices=UserStatus.choices,
+        default=UserStatus.PENDING,
+        db_index=True,
+    )
 
     # ============================================================
     # SECURITY
@@ -134,6 +147,10 @@ class User(AbstractUser):
     @property
     def is_email_verified(self):
         return self.email_verified_at is not None
+
+    @property
+    def is_user_active(self):
+        return self.user_status == UserStatus.ACTIVE and self.is_active
 
 
 class TenantUser(TenantAwareModel):

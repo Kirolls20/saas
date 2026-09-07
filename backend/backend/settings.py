@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -41,15 +40,15 @@ INSTALLED_APPS = [
     'apps.suppliers',
     'apps.notifications',
     'apps.payments',
-    'apps.tenants',
+    'apps.tenants',    
     'apps.business_profiles',
     'apps.customers',
     'apps.reports',
     'apps.saas_billing',
     'apps.settings_app',
     'apps.accounts',
-    'apps.permissions'
-
+    'apps.permissions',
+    'apps.platform',
 ]
 
 MIDDLEWARE = [
@@ -90,7 +89,7 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': 'saas_db',
+        'NAME': 'saas_erp',
         'USER': 'postgres',
         'PASSWORD': 'kiro1234',
         'HOST': 'localhost',
@@ -105,7 +104,6 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
-        "apps.users.permissions.IsOnboardingCompleted",
     ),
 }
 # Password validation
@@ -143,21 +141,20 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
-
+AUTH_USER_MODEL = "accounts.User"
 # Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Email configuration
-# For development, use console backend
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
-# For production, configure SMTP:
-# EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-# EMAIL_HOST = 'smtp.gmail.com'
-# EMAIL_PORT = 587
-# EMAIL_USE_TLS = True
-# EMAIL_HOST_USER = 'your-email@gmail.com'
-# EMAIL_HOST_PASSWORD = 'your-app-password'
-# DEFAULT_FROM_EMAIL = 'noreply@yourdomain.com'
+# SMTP with Gmail
+EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = 'smtp.gmail.com'
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = 'kirollssabri666@gmail.com'
+EMAIL_HOST_PASSWORD = 'omcidxgmqqnuogae'  # Replace with Gmail App Password
+DEFAULT_FROM_EMAIL = 'Freebuff <kirollssabri666@gmail.com>'
+SERVER_EMAIL = 'kirollssabri666@gmail.com'
 
 # Frontend URL for email links
 FRONTEND_URL = 'http://localhost:5173'
@@ -165,6 +162,10 @@ FRONTEND_URL = 'http://localhost:5173'
 # CORS configuration
 CORS_ALLOW_ALL_ORIGINS = True  # For development only
 CORS_ALLOW_CREDENTIALS = True
+
+# Platform onboarding: when True, low-risk tenant registrations are
+# auto-approved as TRIAL. Set False to require manual review for every tenant.
+AUTO_APPROVE_TENANTS = False
 
 # Simple JWT configuration
 from datetime import timedelta

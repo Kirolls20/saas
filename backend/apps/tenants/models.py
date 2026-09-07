@@ -25,6 +25,7 @@ class BusinessType(UUIDModel):
 
 
 class TenantStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
     ACTIVE = "active", "Active"
     SUSPENDED = "suspended", "Suspended"
     TRIAL = "trial", "Trial"
@@ -84,6 +85,8 @@ class Tenant(TimestampedModel):
         Currency,
         on_delete=models.PROTECT,
         related_name="tenants",
+        blank=True,
+        null=True
     )
     language = models.CharField(max_length=10, default="en")
     date_format = models.CharField(max_length=30, default="YYYY-MM-DD")
@@ -102,9 +105,18 @@ class Tenant(TimestampedModel):
     status = models.CharField(
         max_length=20,
         choices=TenantStatus.choices,
-        default=TenantStatus.TRIAL,
+        default=TenantStatus.PENDING,
     )
     is_active = models.BooleanField(default=True)
+
+    # ============================================================
+    # ONBOARDING
+    # ============================================================
+
+    # Set when the tenant finishes the onboarding wizard and is activated.
+    # The registration flow does NOT set this — activation happens either via
+    # auto-approval (low-risk) or manual admin approval.
+    onboarding_completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "tenants"

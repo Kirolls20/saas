@@ -1,14 +1,10 @@
-import type { AuthUser, AuthTokens, LoginCredentials, RegisterData } from './types';
+import type { AuthUser, AuthTokens, LoginCredentials, RegisterData, RegisterResponse } from './types';
 
 export class AuthApiError extends Error {
   status: number;
   data?: Record<string, unknown>;
-
   constructor(message: string, status: number, data?: Record<string, unknown>) {
-    super(message);
-    this.name = 'AuthApiError';
-    this.status = status;
-    this.data = data;
+    super(message); this.name = 'AuthApiError'; this.status = status; this.data = data;
   }
 }
 
@@ -16,114 +12,56 @@ class AuthApiService {
   private accessToken: string | null = null;
   private refreshTokenValue: string | null = null;
   private refreshPromise: Promise<string> | null = null;
-
   constructor() { this.loadTokens(); }
-
-  setTokens(tokens: AuthTokens) {
-    this.accessToken = tokens.access;
-    this.refreshTokenValue = tokens.refresh;
-    this.persistItem('access_token', tokens.access);
-    this.persistItem('refresh_token', tokens.refresh);
-  }
-
-  loadTokens() {
-    this.accessToken = this.getStoredItem('access_token');
-    this.refreshTokenValue = this.getStoredItem('refresh_token');
-  }
-
-  clearTokens() {
-    this.accessToken = null;
-    this.refreshTokenValue = null;
-    this.removeItem('access_token');
-    this.removeItem('refresh_token');
-    this.removeItem('user');
-  }
-
-  setUser(user: AuthUser) { this.persistItem('user', JSON.stringify(user)); }
-
-  getUser(): AuthUser | null {
-    const raw = this.getStoredItem('user');
-    if (!raw) return null;
-    try { return JSON.parse(raw); } catch { return null; }
-  }
-
+  setTokens(t: AuthTokens) { this.accessToken = t.access; this.refreshTokenValue = t.refresh; this.p('access_token', t.access); this.p('refresh_token', t.refresh); }
+  loadTokens() { this.accessToken = this.g('access_token'); this.refreshTokenValue = this.g('refresh_token'); }
+  clearTokens() { this.accessToken = null; this.refreshTokenValue = null; this.r('access_token'); this.r('refresh_token'); this.r('user'); }
+  setUser(u: AuthUser) { this.p('user', JSON.stringify(u)); }
+  getUser(): AuthUser | null { const raw = this.g('user'); if (!raw) return null; try { return JSON.parse(raw); } catch { return null; } }
   hasTokens(): boolean { this.loadTokens(); return !!this.refreshTokenValue; }
-  getAccessToken(): string | null { this.loadTokens(); return this.accessToken; }
   getRefreshToken(): string | null { this.loadTokens(); return this.refreshTokenValue; }
+  private baseUrl(): string { const e = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined; return (e || 'http://localhost:8000').replace(/\/$/, ''); }
+  private p(k: string, v: string) { try { if (typeof window !== 'undefined') localStorage.setItem(k, v); } catch {} }
+  private g(k: string): string | null { try { if (typeof window !== 'undefined') return localStorage.getItem(k); } catch {} return null; }
+  private r(k: string) { try { if (typeof window !== 'undefined') localStorage.removeItem(k); } catch {} }
 
-  private getBaseUrl(): string {
-    const envUrl = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
-    return (envUrl || 'http://localhost:8000').replace(/\/$/, '');
-  }
-
-  async request<T>(endpoint: string, options: RequestInit = {}, requireAuth = true): Promise<T> {
-    const url = `${this.getBaseUrl()}${endpoint}`;
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(options.headers as Record<string, string>) };
-    if (requireAuth && this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`;
-
-    const response = await fetch(url, { ...options, headers });
-
-    if (response.status === 401 && this.refreshTokenValue) {
-      const newToken = await this.refreshAccess();
-      headers['Authorization'] = `Bearer ${newToken}`;
-      const retry = await fetch(url, { ...options, headers });
-      if (!retry.ok) {
-        const errData = await retry.json().catch(() => ({}));
-        throw new AuthApiError(errData.detail || retry.statusText, retry.status, errData);
-      }
-      return retry.json() as Promise<T>;
+  async request<T>(ep: string, opts: RequestInit = {}, auth = true): Promise<T> {
+    const url = this.baseUrl() + ep;
+    const h: Record<string, string> = { 'Content-Type': 'application/json', ...(opts.headers as Record<string, string>) };
+    if (auth && this.accessToken) h['Authorization'] = 'Bearer ' + this.accessToken;
+    const res = await fetch(url, { ...opts, headers: h });
+    if (res.status === 401 && this.refreshTokenValue) {
+      const nt = await this.refreshAccess();
+      h['Authorization'] = 'Bearer ' + nt;
+      const r2 = await fetch(url, { ...opts, headers: h });
+      if (!r2.ok) { const d = await r2.json().catch(() => ({})); throw new AuthApiError(d.detail || r2.statusText, r2.status, d); }
+      return r2.json() as Promise<T>;
     }
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      const message = errData.detail || errData.non_field_errors?.[0] || errData.email?.[0] || errData.password?.[0] || Object.values(errData).flat()[0] || response.statusText;
-      throw new AuthApiError(message, response.status, errData);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      const msg = d.detail || d.non_field_errors?.[0] || d.email?.[0] || d.password?.[0] || Object.values(d).flat()[0] || res.statusText;
+      throw new AuthApiError(String(msg), res.status, d);
     }
-
-    return response.json() as Promise<T>;
+    return res.json() as Promise<T>;
   }
 
   async refreshAccess(): Promise<string> {
     if (this.refreshPromise) return this.refreshPromise;
     this.refreshPromise = (async () => {
       try {
-        const res = await fetch(`${this.getBaseUrl()}/api/token/refresh/`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh: this.refreshTokenValue }),
-        });
-        if (!res.ok) throw new AuthApiError('Session expired. Please log in again.', 401);
-        const data = await res.json();
-        this.accessToken = data.access;
-        this.persistItem('access_token', data.access);
-        return data.access as string;
+        const r = await fetch(this.baseUrl() + '/api/token/refresh/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh: this.refreshTokenValue }) });
+        if (!r.ok) throw new AuthApiError('Session expired.', 401);
+        const d = await r.json(); this.accessToken = d.access; this.p('access_token', d.access); return d.access as string;
       } finally { this.refreshPromise = null; }
     })();
     return this.refreshPromise;
   }
 
-  async register(data: RegisterData) {
-    return this.request<{ message: string; tenant_id: string; user_id: string }>('/api/auth/register/', { method: 'POST', body: JSON.stringify(data) }, false);
-  }
-
-  async login(credentials: LoginCredentials) {
-    return this.request<{ access: string; refresh: string; user: AuthUser }>('/api/auth/login/', { method: 'POST', body: JSON.stringify(credentials) }, false);
-  }
-
-  async logout(refresh: string) {
-    return this.request<{ message: string }>('/api/auth/logout/', { method: 'POST', body: JSON.stringify({ refresh }) }, false);
-  }
-
-  async verifyEmail(token: string) {
-    return this.request<{ message: string }>('/api/auth/verify-email/', { method: 'POST', body: JSON.stringify({ token }) }, false);
-  }
-
-  async completeOnboarding(payload: unknown) {
-    return this.request<{ message: string; tenant_id: string }>('/api/onboarding/complete/', { method: 'POST', body: JSON.stringify(payload) });
-  }
-
-  private persistItem(key: string, value: string) { try { if (typeof window !== 'undefined') localStorage.setItem(key, value); } catch {} }
-  private getStoredItem(key: string): string | null { try { if (typeof window !== 'undefined') return localStorage.getItem(key); } catch {} return null; }
-  private removeItem(key: string) { try { if (typeof window !== 'undefined') localStorage.removeItem(key); } catch {} }
+  async register(data: RegisterData): Promise<RegisterResponse> { return this.request<RegisterResponse>('/api/accounts/register/', { method: 'POST', body: JSON.stringify(data) }, false); }
+  async login(c: LoginCredentials) { return this.request<{ access: string; refresh: string; user: AuthUser }>('/api/accounts/login/', { method: 'POST', body: JSON.stringify(c) }, false); }
+  async logout(refresh: string) { return this.request<{ message: string }>('/api/auth/logout/', { method: 'POST', body: JSON.stringify({ refresh }) }, false); }
+  async verifyEmail(token: string) { return this.request<{ message: string; email: string }>('/api/accounts/verify-email/?token=' + encodeURIComponent(token), {}, false); }
+  async resendVerification(email: string) { return this.request<{ message: string }>('/api/accounts/send-verification/', { method: 'POST', body: JSON.stringify({ email }) }, false); }
 }
 
 export const api = new AuthApiService();
