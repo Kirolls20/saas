@@ -1,6 +1,328 @@
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-body { margin: 0; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-#root { min-height: 100vh; }
-input::placeholder, select::placeholder { color: #86868b; }
-button { font-family: inherit; }
-a { color: #0066cc; }
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces — a deliberate four-step hierarchy.
+     bg: page canvas
+     surface: static panels
+     elevated: popovers, dropdowns, dialogs
+     sunken: nested regions, table headers */
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-sunken: #eeeff2;
+
+  /* Borders — two weights only.
+     line: default separation
+     line-strong: emphasis, focus rings, table headers */
+  --border: #e2e5ea;
+  --border-strong: #c9cfd7;
+
+  /* Text — three levels only. No "ultra-muted" ghost tier. */
+  --text-primary: #111418;
+  --text-secondary: #4b535e;
+  --text-muted: #8590a0;
+
+  /* Single accent — reserved for:
+     primary buttons, selected nav, focus rings, positive-trend indicators
+     Keep surface area under ~10%. */
+  --accent: #1d5cc9;
+  --accent-hover: #184faf;
+  --accent-pressed: #144499;
+  --accent-subtle: #e8eefb;
+  --accent-fg: #ffffff;
+
+  /* Semantic status colors — ONLY for meaning, never decoration. */
+  --success: #146942;
+  --success-subtle: #e4f3eb;
+  --warning: #9a5a00;
+  --warning-subtle: #fbf0dd;
+  --danger: #b43243;
+  --danger-subtle: #fbe9ec;
+  --info: #1d5cc9;
+  --info-subtle: #e8eefb;
+
+  /* Charts — neutral axis, accent series, no rainbow. */
+  --chart-grid: #e6e8ec;
+  --chart-axis: #8590a0;
+  --chart-tooltip-bg: #ffffff;
+  --chart-tooltip-border: #e2e5ea;
+
+  /* Shadows — used sparingly.
+     shadow-card: barely there, for KPI panels only
+     shadow-pop: genuinely floating UI (dropdowns, modals, toasts) */
+  --shadow-card: 0 1px 0 rgb(16 24 40 / 0.04);
+  --shadow-pop: 0 10px 30px -8px rgb(16 24 40 / 0.14), 0 2px 6px rgb(16 24 40 / 0.06);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Dark palette is authored, not inverted.
+     Elevated surfaces get lighter (closer to the user).
+     Borders get brighter (against darker canvas). */
+  --bg: #0c0e11;
+  --surface: #14171c;
+  --surface-elevated: #1a1f26;
+  --surface-sunken: #0f1216;
+
+  --border: #252a33;
+  --border-strong: #3a4252;
+
+  --text-primary: #eef1f6;
+  --text-secondary: #a8b0bc;
+  --text-muted: #717a89;
+
+  --accent: #729ef7;
+  --accent-hover: #8eb2f9;
+  --accent-pressed: #a8c4fa;
+  --accent-subtle: #172340;
+  --accent-fg: #0b1220;
+
+  --success: #4ebf88;
+  --success-subtle: #122820;
+  --warning: #d9a23a;
+  --warning-subtle: #2a2113;
+  --danger: #ef7689;
+  --danger-subtle: #2c151b;
+  --info: #729ef7;
+  --info-subtle: #172340;
+
+  --chart-grid: #252a33;
+  --chart-axis: #717a89;
+  --chart-tooltip-bg: #1a1f26;
+  --chart-tooltip-border: #3a4252;
+
+  --shadow-card: 0 1px 0 rgb(0 0 0 / 0.35);
+  --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.35);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-elevated: var(--surface-elevated);
+  --color-sunken: var(--surface-sunken);
+
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-pressed: var(--accent-pressed);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-fg: var(--accent-fg);
+
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-danger: var(--danger);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-info: var(--info);
+  --color-info-subtle: var(--info-subtle);
+
+  /* Typography — deliberate 12/14/16/20/24/32/48 scale.
+     No intermediate sizes. If you need a size not here, the design is wrong. */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  --font-size-xs: 0.75rem;   /* 12px — metadata, table headers, kbd hints */
+  --font-size-sm: 0.875rem;  /* 14px — secondary info, labels, table cells */
+  --font-size-base: 1rem;    /* 16px — primary body, forms */
+  --font-size-lg: 1.25rem;   /* 20px — section titles */
+  --font-size-xl: 1.5rem;    /* 24px — page sub-headings */
+  --font-size-2xl: 2rem;     /* 32px — major page headings */
+  --font-size-3xl: 3rem;     /* 48px — reserved for rare landing moments */
+
+  --font-tracking-tight: -0.02em;
+  --font-tracking-normal: 0;
+  --font-tracking-wide: 0.01em;
+
+  --leading-tight: 1.2;
+  --leading-normal: 1.45;
+  --leading-relaxed: 1.6;
+
+  /* Radii — one default for panels, one for controls.
+     No xl+ unless the component genuinely demands it (avatars, badges). */
+  --radius-xs: 3px;   /* table cell corners, status dots */
+  --radius-sm: 4px;   /* buttons, inputs, badges */
+  --radius-md: 6px;   /* cards, panels, modals — the default */
+  --radius-lg: 8px;   /* reserved for large surfaces only */
+
+  /* Spacing tokens — a controlled scale so gaps are never arbitrary.
+     Use these; do not reach for px values in components. */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 20px;
+  --space-8: 24px;
+  --space-9: 32px;
+  --space-10: 40px;
+  --space-11: 48px;
+  --space-12: 64px;
+
+  /* Transitions — short, mechanical, never playful. */
+  --transition-fast: 120ms ease-out;
+  --transition-base: 160ms ease-out;
+  --transition-slow: 240ms ease-out;
+}
+
+/* Named utilities ---------------------------------------------------- */
+
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
+}
+
+@utility shadow-pop {
+  box-shadow: var(--shadow-pop);
+}
+
+/* Tabular numerals — every money and quantity column. */
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* Horizontal scroll for dense data tables. */
+@utility scroll-x {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Visible focus — used for keyboard outlines, never on hover. */
+@utility focus-ring {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Panel surface — the standard ERP container.
+   Border-first design: separation comes from lines, not from "lifting". */
+@utility panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+/* Divider rule — use between sections when a border-top on the
+   following element would read as belonging to the wrong parent. */
+@utility divider {
+  height: 1px;
+  background: var(--border);
+}
+
+/* Animations — single-purpose, short, respect reduced motion. */
+
+@keyframes ff-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ff-slide-up-sm {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@utility animate-fade-in {
+  animation: ff-fade-in var(--transition-base) ease-out both;
+}
+
+@utility animate-slide-up {
+  animation: ff-slide-up-sm var(--transition-slow) ease-out both;
+}
+
+/* Base reset --------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* Global focus-visible — the focus-ring utility exists for edge cases
+   that fall outside this rule, but everything keyboard-reachable gets
+   this outline for free. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Slim scrollbars — dense tables scroll constantly; we don't want a
+   chunky bar competing with the UI chrome. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 9999px;
+}
+
+/* Respect user motion preferences globally. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

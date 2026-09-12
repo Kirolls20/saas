@@ -1,4 +1,12 @@
 export interface AuthConfig { apiBaseUrl: string; }
-let config: AuthConfig = { apiBaseUrl: 'http://localhost:8000' };
-export function configureAuth(newConfig: Partial<AuthConfig>) { config = { ...config, ...newConfig }; }
-export function getAuthConfig(): AuthConfig { return config; }
+
+/** Empty string = same-origin requests (Vite dev proxy forwards /api → backend). */
+let config: AuthConfig = { apiBaseUrl: '' };
+
+export function configureAuth(newConfig: Partial<AuthConfig>) {
+  config = { ...config, ...newConfig };
+}
+
+export function getAuthConfig(): AuthConfig {
+  return config;
+}

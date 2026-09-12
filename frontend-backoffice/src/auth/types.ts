@@ -27,7 +27,7 @@ export interface VerifyEmailResponse { message: string; email: string; }
 export interface ResendVerificationResponse { message: string; }
 export interface AuthState {
   user: AuthUser | null; isAuthenticated: boolean;
-  isLoading: boolean; isOnboardingCompleted: boolean;
+  isLoading: boolean;
 }
 export interface AuthContextValue extends AuthState {
   login: (credentials: LoginCredentials) => Promise<void>;

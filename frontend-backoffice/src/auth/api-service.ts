@@ -1,3 +1,4 @@
+import { getAuthConfig } from './config';
 import type { AuthUser, AuthTokens, LoginCredentials, RegisterData, RegisterResponse } from './types';
 
 export class AuthApiError extends Error {
@@ -20,7 +21,9 @@ class AuthApiService {
   getUser(): AuthUser | null { const raw = this.g('user'); if (!raw) return null; try { return JSON.parse(raw); } catch { return null; } }
   hasTokens(): boolean { this.loadTokens(); return !!this.refreshTokenValue; }
   getRefreshToken(): string | null { this.loadTokens(); return this.refreshTokenValue; }
-  private baseUrl(): string { const e = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined; return (e || 'http://localhost:8000').replace(/\/$/, ''); }
+  private baseUrl(): string {
+    return getAuthConfig().apiBaseUrl.replace(/\/$/, '');
+  }
   private p(k: string, v: string) { try { if (typeof window !== 'undefined') localStorage.setItem(k, v); } catch {} }
   private g(k: string): string | null { try { if (typeof window !== 'undefined') return localStorage.getItem(k); } catch {} return null; }
   private r(k: string) { try { if (typeof window !== 'undefined') localStorage.removeItem(k); } catch {} }
@@ -29,11 +32,29 @@ class AuthApiService {
     const url = this.baseUrl() + ep;
     const h: Record<string, string> = { 'Content-Type': 'application/json', ...(opts.headers as Record<string, string>) };
     if (auth && this.accessToken) h['Authorization'] = 'Bearer ' + this.accessToken;
-    const res = await fetch(url, { ...opts, headers: h });
+
+    let res: Response;
+    try {
+      res = await fetch(url, { ...opts, headers: h });
+    } catch {
+      throw new AuthApiError(
+        'Unable to reach the server. Make sure the backend is running (python manage.py runserver).',
+        0,
+      );
+    }
+
     if (res.status === 401 && this.refreshTokenValue) {
       const nt = await this.refreshAccess();
       h['Authorization'] = 'Bearer ' + nt;
-      const r2 = await fetch(url, { ...opts, headers: h });
+      let r2: Response;
+      try {
+        r2 = await fetch(url, { ...opts, headers: h });
+      } catch {
+        throw new AuthApiError(
+          'Unable to reach the server. Make sure the backend is running (python manage.py runserver).',
+          0,
+        );
+      }
       if (!r2.ok) { const d = await r2.json().catch(() => ({})); throw new AuthApiError(d.detail || r2.statusText, r2.status, d); }
       return r2.json() as Promise<T>;
     }

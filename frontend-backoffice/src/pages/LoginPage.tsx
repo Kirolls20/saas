@@ -1,7 +1,20 @@
 import { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '../auth';
-import { getAuthConfig } from '../auth/config';
+import { api } from '../auth/api-service';
+import { AuthLayout } from '../components/auth/AuthLayout';
+import { buttonClass } from '../components/ui/Button';
+import { Card, CardBody } from '../components/ui/Card';
+import { cn } from '../utils/cn';
+
+const inputClass = cn(
+  'w-full rounded-md border border-line bg-surface px-3.5 py-2.5 text-sm text-ink',
+  'placeholder:text-ink-muted',
+  'transition-[border-color,box-shadow] duration-150',
+  'hover:border-line-strong',
+  'focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20',
+);
 
 export default function LoginPage() {
   const nav = useNavigate();
@@ -24,7 +37,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await login({ email, password });
-      nav('/', { replace: true });
+      nav('/dashboard', { replace: true });
     } catch (err: unknown) {
       if (err instanceof Error && (err as any).data?.email_not_verified) {
         setEmailNotVerified(true);
@@ -49,59 +62,114 @@ export default function LoginPage() {
     setResending(true);
     setResent(false);
     try {
-      const { apiBaseUrl } = getAuthConfig();
-      const res = await fetch(`${apiBaseUrl}/api/accounts/send-verification/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
-      if (res.ok) setResent(true);
-    } catch { /* ignore */ }
-    finally { setResending(false); }
+      await api.resendVerification(email);
+      setResent(true);
+    } catch {
+      /* ignore — resend is best-effort */
+    } finally {
+      setResending(false);
+    }
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f5f5f7', fontFamily: "system-ui, -apple-system, sans-serif", padding: '24px' }}>
-      <div style={{ width: '100%', maxWidth: 400 }}>
-        <h1 style={{ fontSize: 28, fontWeight: 600, color: '#1d1d1f', textAlign: 'center', marginBottom: 8 }}>Welcome back</h1>
-        <p style={{ fontSize: 15, color: '#86868b', textAlign: 'center', marginBottom: 32 }}>Sign in to your account</p>
-        {msg && <div style={{ background: '#f0faf0', border: '1px solid #c3e6cb', borderRadius: 8, padding: '10px 14px', marginBottom: 16, color: '#155724', fontSize: 13 }}>{msg}</div>}
-        {error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 16, color: '#991b1b', fontSize: 13 }}>{error}</div>}
-        {emailNotVerified && (
-          <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10, padding: '14px 16px', marginBottom: 16, animation: 'fadeSlideRight .3s ease' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 1 }}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              <div>
-                <p style={{ fontSize: 13, fontWeight: 600, color: '#92400e', margin: '0 0 4px' }}>Email not verified</p>
-                <p style={{ fontSize: 12, color: '#a16207', margin: '0 0 10px', lineHeight: 1.4 }}>Please verify your email address before signing in.</p>
-                {resent ? (
-                  <p style={{ fontSize: 12, color: '#15803d', margin: 0, fontWeight: 500 }}>Verification email sent! Check your inbox.</p>
-                ) : (
-                  <button onClick={handleResend} disabled={resending} style={{ background: 'none', border: 'none', padding: 0, fontSize: 12, fontWeight: 600, color: '#d97706', cursor: resending ? 'not-allowed' : 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>
-                    {resending ? 'Sending...' : 'Resend verification email'}
-                  </button>
-                )}
-              </div>
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Sign in to your Freebuff workspace"
+      footer={
+        <>
+          Don&apos;t have an account?{' '}
+          <Link to="/register" className="font-medium text-accent hover:text-accent-hover">
+            Create one
+          </Link>
+        </>
+      }
+    >
+      {msg ? (
+        <div className="mb-4 rounded-md border border-success/30 bg-success-subtle px-3.5 py-2.5 text-sm text-success">
+          {msg}
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="mb-4 flex items-start gap-2.5 rounded-md border border-danger/30 bg-danger-subtle px-3.5 py-2.5 text-sm text-danger">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      {emailNotVerified ? (
+        <div className="mb-4 rounded-md border border-warning/30 bg-warning-subtle px-3.5 py-3">
+          <p className="text-sm font-medium text-warning">Email not verified</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+            Please verify your email address before signing in.
+          </p>
+          {resent ? (
+            <p className="mt-2 text-xs font-medium text-success">Verification email sent — check your inbox.</p>
+          ) : (
+            <button
+              type="button"
+              onClick={handleResend}
+              disabled={resending}
+              className="mt-2 text-xs font-semibold text-warning underline-offset-2 hover:underline disabled:opacity-50"
+            >
+              {resending ? 'Sending…' : 'Resend verification email'}
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      <Card>
+        <CardBody className="pt-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="email" className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoComplete="email"
+                className={inputClass}
+                placeholder="you@company.com"
+              />
             </div>
-          </div>
-        )}
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: '#1d1d1f', marginBottom: 6 }}>Email</label>
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)} required style={{ width: '100%', padding: '10px 14px', border: '1px solid #d2d2d7', borderRadius: 8, fontSize: 15, outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', transition: 'border-color 0.2s' }} />
-          </div>
-          <div style={{ marginBottom: 24 }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: '#1d1d1f', marginBottom: 6 }}>Password</label>
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)} required style={{ width: '100%', padding: '10px 14px', border: '1px solid #d2d2d7', borderRadius: 8, fontSize: 15, outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', transition: 'border-color 0.2s' }} />
-          </div>
-          <button type="submit" disabled={loading} style={{ width: '100%', padding: '12px', border: 'none', borderRadius: 8, fontSize: 15, fontWeight: 600, background: '#1d1d1f', color: '#fff', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1, fontFamily: 'inherit', transition: 'opacity 0.2s' }}>
-            {loading ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
-        <p style={{ textAlign: 'center', marginTop: 20, fontSize: 14, color: '#86868b' }}>
-          Don't have an account? <a href="/register" style={{ color: '#0066cc', textDecoration: 'none', fontWeight: 500 }}>Create one</a>
-        </p>
-      </div>
-    </div>
+
+            <div>
+              <label htmlFor="password" className="mb-1.5 block text-xs font-medium text-ink-secondary">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                autoComplete="current-password"
+                className={inputClass}
+                placeholder="••••••••"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className={buttonClass('primary', 'lg', 'mt-2 w-full')}
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                  Signing in…
+                </>
+              ) : (
+                'Sign in'
+              )}
+            </button>
+          </form>
+        </CardBody>
+      </Card>
+    </AuthLayout>
   );
 }
